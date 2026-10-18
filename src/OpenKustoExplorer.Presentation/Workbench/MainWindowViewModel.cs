@@ -13,6 +13,7 @@ using OpenKustoExplorer.Application.Documents;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Graphs;
 using OpenKustoExplorer.Application.Language;
+using OpenKustoExplorer.Application.Local;
 using OpenKustoExplorer.Application.Sessions;
 using OpenKustoExplorer.Domain.Schema;
 using OpenKustoExplorer.Graph;
@@ -56,8 +57,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     private readonly List<KustoResultRowViewModel> resultSourceRows = [];
     private readonly IKustoGraphIngestionService graphIngestionService;
     private readonly IGraphStore graphStore;
+    private readonly IKustoFederatedQueryService? federatedQueryService;
     private readonly IKustoQueryService queryService;
+    private readonly IKustoShardedQueryService? shardedQueryService;
     private readonly IKustoLanguageService languageService;
+    private readonly IKustoLocalWorkspaceService? localWorkspaceService;
     private readonly IWorkbenchPerformanceSink performanceSink;
     private IReadOnlyList<KustoResultRowViewModel> resultViewRows = Array.Empty<KustoResultRowViewModel>();
     private Guid? activeRecordedExecutionId;
@@ -69,6 +73,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     private int activeSchemaRevision;
     private string addClusterErrorText = string.Empty;
     private KustoAutomationViewModel? automationBeingEdited;
+    private KustoAutomationViewModel? automationPendingDeletion;
     private string automationName = string.Empty;
     private double automationIntervalValue = 15;
     private KustoAutomationIntervalUnit automationIntervalUnit = KustoAutomationIntervalUnit.Minutes;
@@ -88,14 +93,18 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     private string connectionStatusText = "Sign in on first run";
     private KustoCopilotViewModel copilot;
     private string diagnosticSummary = "No problems";
+    private string deleteLocalItemErrorText = string.Empty;
+    private object? localItemPendingDeletion;
     private string persistenceErrorText = string.Empty;
     private bool isAddClusterOpen;
     private bool isAddingCluster;
     private bool isConditionalFormattingOpen;
     private bool isCopilotPanelOpen;
+    private bool isDeleteLocalItemOpen;
     private bool isDisposed;
     private bool isGraphIdentityResolutionOpen;
     private bool isGraphImportChoiceOpen;
+    private bool isIngestCommandOpen;
     private bool hasLiveResultAnnotations;
     private bool isGroupTabOpen;
     private bool isImportingConnections;
@@ -105,7 +114,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     private bool isRenameTabOpen;
     private bool isRunningQuery;
     private bool isScheduleAutomationOpen;
-    private bool isTabSearchOpen;
+    private bool isShardQueryOpen;
     private string newClusterAddress = "https://";
     private string newClusterDisplayName = string.Empty;
     private string newClusterFolderName = string.Empty;
@@ -122,6 +131,10 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     private string graphIdentityCandidatesText = string.Empty;
     private string graphIdentityMatchText = string.Empty;
     private string graphIdentityMergeText = string.Empty;
+    private KustoDatabaseViewModel? ingestDestinationDatabase;
+    private string ingestDestinationTableName = "ImportedRows";
+    private string ingestCommandErrorText = string.Empty;
+    private KustoIngestCommandMode ingestCommandMode;
     private TaskCompletionSource<GraphIdentityResolutionDecision>? graphIdentityResolutionSource;
     private string renameAutomationErrorText = string.Empty;
     private string renameAutomationName = string.Empty;
@@ -132,6 +145,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     private int resultPageIndex;
     private string resultSummary = "Run a query to see results";
     private string schemaFilterText = string.Empty;
+    private KustoQueryRequest? shardBaseQuery;
+    private string shardQueryErrorText = string.Empty;
     private KustoAutomationViewModel? selectedAutomation;
     private KustoDocumentViewModel? selectedDocument;
     private object? selectedExplorerItem;
@@ -140,7 +155,6 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     private bool suppressResultViewRefresh;
     private KustoDocumentViewModel? tabBeingEdited;
     private string tabGroupName = string.Empty;
-    private string tabSearchText = string.Empty;
     private KustoVisualizationViewModel? visualization;
     private string visualizationMessage = "Run a query to create a visualization";
     private KustoWorkbenchMode workbenchMode;
@@ -170,6 +184,9 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// <param name="timeProvider">The optional application clock.</param>
     /// <param name="recordedSessionArchiveService">The optional portable recorded-session archive service.</param>
     /// <param name="performanceSink">The optional detailed workbench performance sink.</param>
+    /// <param name="localWorkspaceService">The optional host-specific Localhost workspace.</param>
+    /// <param name="federatedQueryService">The optional host-specific Localhost/ADX federation service.</param>
+    /// <param name="shardedQueryService">The optional host-specific bounded sharded-query service.</param>
     /// <exception cref="ArgumentNullException"><paramref name="languageService"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="queryService"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="catalogService"/> is <see langword="null"/>.</exception>
@@ -203,7 +220,10 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         IKustoRecordedChainQueryGenerator? recordedChainGenerator = null,
         TimeProvider? timeProvider = null,
         IKustoRecordedSessionArchiveService? recordedSessionArchiveService = null,
-        IWorkbenchPerformanceSink? performanceSink = null)
+        IWorkbenchPerformanceSink? performanceSink = null,
+        IKustoLocalWorkspaceService? localWorkspaceService = null,
+        IKustoFederatedQueryService? federatedQueryService = null,
+        IKustoShardedQueryService? shardedQueryService = null)
     {
         using KustoPerformanceTrace.OperationScope performanceScope =
             KustoPerformanceTrace.Measure("startup.main_view_model.construct");
@@ -232,6 +252,9 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         this.performanceSink = performanceSink ?? NullWorkbenchPerformanceSink.Instance;
         this.languageService = languageService;
         this.queryService = queryService;
+        this.localWorkspaceService = localWorkspaceService;
+        this.federatedQueryService = federatedQueryService;
+        this.shardedQueryService = shardedQueryService;
         this.catalogService = catalogService;
         this.connectionStore = connectionStore;
         this.copilotService = copilotService;
@@ -248,7 +271,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         Folders = new ObservableCollection<KustoFolderViewModel>();
         VisibleExplorerItems = new ObservableCollection<object>();
         Documents = new ObservableCollection<KustoDocumentViewModel>();
-        TabSearchResults = new ObservableCollection<KustoTabSearchResultViewModel>();
+        TabSearch = new KustoTabSearchViewModel(Documents, NavigateToSearchResult);
+        TabSearch.PropertyChanged += OnTabSearchPropertyChanged;
         Automations = new ObservableCollection<KustoAutomationViewModel>();
         IGraphQueryService graphQueryService = graphStore as IGraphQueryService
             ?? throw new ArgumentException(
@@ -282,9 +306,12 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         ResultColumns = new ObservableCollection<KustoResultColumnViewModel>();
         resultRows = new KustoResultRowCollection();
         ResultRows = resultRows;
+        ShardConfiguration = new KustoShardConfigurationViewModel();
         ConditionalComparisonOptions = Array.AsReadOnly(Enum.GetValues<KustoConditionalFormatOperator>());
         ConditionalTargetOptions = Array.AsReadOnly(Enum.GetValues<KustoConditionalFormatTarget>());
         ConditionalColorPresets = Array.AsReadOnly(ConditionalFormattingColors);
+        IngestCommandModes = Array.AsReadOnly(Enum.GetValues<KustoIngestCommandMode>());
+        IngestDestinationDatabases = Array.Empty<KustoDatabaseViewModel>();
         AutomationIntervalUnits = Array.AsReadOnly(Enum.GetValues<KustoAutomationIntervalUnit>());
         AutomationStopModes = Array.AsReadOnly(Enum.GetValues<KustoAutomationStopMode>());
         VisualizationChoices = KustoVisualizationChoiceViewModel.CreateAll(RenderVisualization, includeGraph: true);
@@ -298,14 +325,34 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         copilotRegistry.WorkingChanged += OnCopilotWorkingChanged;
         copilot = copilotRegistry.StandaloneQueryConversation;
         NewQueryCommand = new RelayCommand(CreateNewDocument);
-        SelectTabSearchResultCommand = new RelayCommand<KustoTabSearchResultViewModel>(SelectTabSearchResult);
-        CloseTabSearchCommand = new RelayCommand(CloseTabSearch);
         CloseCopilotPanelCommand = new RelayCommand(() => IsCopilotPanelOpen = false);
         ToggleCopilotPanelCommand = new RelayCommand(() => IsCopilotPanelOpen = !IsCopilotPanelOpen);
         RenderVisualizationCommand = new RelayCommand<string>(
             RenderVisualization,
             _ => CanRenderVisualization);
         RunQueryCommand = new AsyncRelayCommand(RunQueryAsync, () => CanRunQuery);
+        OpenShardQueryCommand = new RelayCommand(
+            () => OpenShardQuery(persistToLocalhost: false),
+            () => CanOpenShardQuery);
+        OpenShardAndImportQueryCommand = new RelayCommand(
+            () => OpenShardQuery(persistToLocalhost: true),
+            () => CanOpenShardQuery);
+        CloseShardQueryCommand = new RelayCommand(CloseShardQuery, () => !IsRunningQuery);
+        RunShardedQueryCommand = new AsyncRelayCommand(
+            RunShardedQueryAsync,
+            () => IsShardQueryOpen && !IsRunningQuery);
+        OpenIngestCommandCommand = new RelayCommand(
+            OpenIngestCommand,
+            () => CanOpenIngestCommand);
+        CloseIngestCommandCommand = new RelayCommand(CloseIngestCommand);
+        GenerateIngestCommandCommand = new RelayCommand(GenerateIngestCommand);
+        OpenDeleteLocalItemCommand = new RelayCommand(
+            OpenDeleteLocalItem,
+            () => CanDeleteSelectedLocalItem);
+        CloseDeleteLocalItemCommand = new RelayCommand(CloseDeleteLocalItem);
+        ConfirmDeleteLocalItemCommand = new AsyncRelayCommand(
+            ConfirmDeleteLocalItemAsync,
+            () => localItemPendingDeletion is not null);
         CancelQueryCommand = new RelayCommand(CancelQuery, () => IsRunningQuery);
         FixQueryWithCopilotCommand = new RelayCommand(
             FixQueryWithCopilot,
@@ -337,13 +384,13 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             () => resultContextCell is not null);
         MarkRecordedCellCommand = new AsyncRelayCommand(
             MarkRecordedCellAsync,
-            () => Recording.IsRecording && activeRecordedExecutionId is not null && resultContextCell is not null);
+            CanMarkRecordedResult);
         MarkRecordedColumnCommand = new AsyncRelayCommand(
             MarkRecordedColumnAsync,
-            () => Recording.IsRecording && activeRecordedExecutionId is not null && resultContextCell is not null);
+            CanMarkRecordedResult);
         UnmarkRecordedCellCommand = new AsyncRelayCommand(
             UnmarkRecordedCellAsync,
-            () => Recording.IsRecording && activeRecordedExecutionId is not null && resultContextCell is not null);
+            CanMarkRecordedResult);
         GenerateRecordedChainCommand = new AsyncRelayCommand(
             GenerateRecordedChainAsync,
             () => Recording.CanGenerateChain);
@@ -383,6 +430,10 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         SaveRenameAutomationCommand = new RelayCommand(
             SaveRenameAutomation,
             () => CanSaveRenameAutomation);
+        CloseDeleteAutomationCommand = new RelayCommand(CloseDeleteAutomation);
+        ConfirmDeleteAutomationCommand = new RelayCommand(
+            ConfirmDeleteAutomation,
+            CanConfirmDeleteAutomation);
         SaveClusterFolderCommand = new RelayCommand(SaveClusterFolder, () => CanSaveClusterProperties);
         SaveGroupTabCommand = new RelayCommand(SaveGroupTab);
         SaveRenameTabCommand = new RelayCommand(SaveRenameTab, () => CanSaveRenameTab);
@@ -402,6 +453,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
         using (KustoPerformanceTrace.Measure("startup.connections.project", catalog.Clusters.Count))
         {
+            InitializeLocalhostCluster();
+
             foreach (KustoClusterConnection cluster in catalog.Clusters)
             {
                 Clusters.Add(CreateClusterViewModel(cluster));
@@ -431,8 +484,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         {
             KustoDocument initialDocument = CreateDocument(
                 CreateInitialQuery(),
-                initialDatabase?.ClusterUri,
-                initialDatabase?.Name);
+                initialDatabase?.Target);
             AddDocument(CreateDocumentViewModel(initialDocument));
         }
 
@@ -476,9 +528,14 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     public WorkbenchHostCapabilities HostCapabilities { get; }
 
     /// <summary>
+    /// Gets a value indicating whether this host provides the virtual Localhost workspace.
+    /// </summary>
+    public bool HasLocalhost => localWorkspaceService is not null;
+
+    /// <summary>
     /// Gets the active cluster display name.
     /// </summary>
-    public string ClusterName => activeDatabase?.ClusterUri.Host ?? "No cluster selected";
+    public string ClusterName => activeDatabase?.ClusterName ?? "No cluster selected";
 
     /// <summary>
     /// Gets the active database name.
@@ -495,7 +552,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string ActiveTargetToolTip => activeDatabase is null
         ? "Select a database for this query tab"
-        : $"{activeDatabase.DisplayName} · {activeDatabase.ClusterUri.Host}";
+        : $"{activeDatabase.DisplayName} · {activeDatabase.ClusterName}";
 
     /// <summary>
     /// Gets a value indicating whether the current query can be executed.
@@ -633,7 +690,12 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Gets matches across all open KQL document tabs.
     /// </summary>
-    public ObservableCollection<KustoTabSearchResultViewModel> TabSearchResults { get; }
+    public ObservableCollection<KustoTabSearchResultViewModel> TabSearchResults => TabSearch.Results;
+
+    /// <summary>
+    /// Gets the feature-owned cross-tab search state and commands.
+    /// </summary>
+    public KustoTabSearchViewModel TabSearch { get; }
 
     /// <summary>
     /// Gets the query-backed dashboard workspace.
@@ -857,12 +919,12 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Gets the command that opens the tab containing a selected search result.
     /// </summary>
-    public IRelayCommand<KustoTabSearchResultViewModel> SelectTabSearchResultCommand { get; }
+    public IRelayCommand<KustoTabSearchResultViewModel> SelectTabSearchResultCommand => TabSearch.SelectResultCommand;
 
     /// <summary>
     /// Gets the command that closes cross-tab search results.
     /// </summary>
-    public IRelayCommand CloseTabSearchCommand { get; }
+    public IRelayCommand CloseTabSearchCommand => TabSearch.CloseCommand;
 
     /// <summary>
     /// Gets the command that opens the dashboard workspace.
@@ -950,6 +1012,16 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     public IRelayCommand SaveRenameAutomationCommand { get; }
 
     /// <summary>
+    /// Gets the command that cancels automation deletion without changing the schedule.
+    /// </summary>
+    public IRelayCommand CloseDeleteAutomationCommand { get; }
+
+    /// <summary>
+    /// Gets the command that permanently deletes the confirmed automation and its history.
+    /// </summary>
+    public IRelayCommand ConfirmDeleteAutomationCommand { get; }
+
+    /// <summary>
     /// Gets the command that manually renders a selected visualization from the current result table.
     /// </summary>
     public IRelayCommand<string> RenderVisualizationCommand { get; }
@@ -958,6 +1030,56 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// Gets the asynchronous command that authenticates and executes the current query.
     /// </summary>
     public IAsyncRelayCommand RunQueryCommand { get; }
+
+    /// <summary>
+    /// Gets the command that opens typed sharding for the active ADX query.
+    /// </summary>
+    public IRelayCommand OpenShardQueryCommand { get; }
+
+    /// <summary>
+    /// Gets the command that opens typed sharding with Localhost persistence enabled.
+    /// </summary>
+    public IRelayCommand OpenShardAndImportQueryCommand { get; }
+
+    /// <summary>
+    /// Gets the command that closes sharding configuration.
+    /// </summary>
+    public IRelayCommand CloseShardQueryCommand { get; }
+
+    /// <summary>
+    /// Gets the command that executes and combines the configured shards.
+    /// </summary>
+    public IAsyncRelayCommand RunShardedQueryCommand { get; }
+
+    /// <summary>
+    /// Gets the command that opens bounded ADX ingest command generation for current results.
+    /// </summary>
+    public IRelayCommand OpenIngestCommandCommand { get; }
+
+    /// <summary>
+    /// Gets the command that closes ADX ingest command generation.
+    /// </summary>
+    public IRelayCommand CloseIngestCommandCommand { get; }
+
+    /// <summary>
+    /// Gets the command that creates a reviewable targeted ADX management-query tab.
+    /// </summary>
+    public IRelayCommand GenerateIngestCommandCommand { get; }
+
+    /// <summary>
+    /// Gets the command that opens confirmation for the selected Localhost database or table.
+    /// </summary>
+    public IRelayCommand OpenDeleteLocalItemCommand { get; }
+
+    /// <summary>
+    /// Gets the command that closes Localhost deletion confirmation.
+    /// </summary>
+    public IRelayCommand CloseDeleteLocalItemCommand { get; }
+
+    /// <summary>
+    /// Gets the command that durably deletes the confirmed Localhost item.
+    /// </summary>
+    public IAsyncRelayCommand ConfirmDeleteLocalItemCommand { get; }
 
     /// <summary>
     /// Gets the command that cancels active authentication or query execution.
@@ -1115,7 +1237,10 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(QueryText));
                 OnPropertyChanged(nameof(CaretPosition));
                 OnPropertyChanged(nameof(CanRunQuery));
+                OnPropertyChanged(nameof(CanOpenShardQuery));
                 RunQueryCommand.NotifyCanExecuteChanged();
+                OpenShardQueryCommand.NotifyCanExecuteChanged();
+                OpenShardAndImportQueryCommand.NotifyCanExecuteChanged();
                 OpenScheduleAutomationCommand.NotifyCanExecuteChanged();
                 OpenPinToDashboardCommand.NotifyCanExecuteChanged();
                 ScheduleDocumentAutosave();
@@ -1128,36 +1253,24 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string TabSearchText
     {
-        get => tabSearchText;
-        set
-        {
-            if (SetProperty(ref tabSearchText, value))
-            {
-                UpdateTabSearchResults();
-            }
-        }
+        get => TabSearch.SearchText;
+        set => TabSearch.SearchText = value;
     }
 
     /// <summary>
     /// Gets a value indicating whether cross-tab search results are open.
     /// </summary>
-    public bool IsTabSearchOpen
-    {
-        get => isTabSearchOpen;
-        private set => SetProperty(ref isTabSearchOpen, value);
-    }
+    public bool IsTabSearchOpen => TabSearch.IsOpen;
 
     /// <summary>
     /// Gets the concise cross-tab search summary.
     /// </summary>
-    public string TabSearchSummary => TabSearchResults.Count == 1
-        ? "1 match"
-        : $"{TabSearchResults.Count:N0} matches";
+    public string TabSearchSummary => TabSearch.Summary;
 
     /// <summary>
     /// Gets a value indicating whether cross-tab search has any matches.
     /// </summary>
-    public bool HasTabSearchResults => TabSearchResults.Count > 0;
+    public bool HasTabSearchResults => TabSearch.HasResults;
 
     /// <summary>
     /// Gets or sets the selected scheduled query in the automation workspace.
@@ -1295,6 +1408,126 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// Gets a value indicating whether typed sharding configuration is visible.
+    /// </summary>
+    public bool IsShardQueryOpen
+    {
+        get => isShardQueryOpen;
+        private set
+        {
+            if (SetProperty(ref isShardQueryOpen, value))
+            {
+                RunShardedQueryCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the active sharding configuration.
+    /// </summary>
+    public KustoShardConfigurationViewModel ShardConfiguration { get; }
+
+    /// <summary>
+    /// Gets the latest sharding validation or execution error.
+    /// </summary>
+    public string ShardQueryErrorText
+    {
+        get => shardQueryErrorText;
+        private set
+        {
+            if (SetProperty(ref shardQueryErrorText, value))
+            {
+                OnPropertyChanged(nameof(HasShardQueryError));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether sharding has a validation or execution error.
+    /// </summary>
+    public bool HasShardQueryError => !string.IsNullOrEmpty(ShardQueryErrorText);
+
+    /// <summary>
+    /// Gets a value indicating whether the active ADX query can be sharded.
+    /// </summary>
+    public bool CanOpenShardQuery => shardedQueryService is not null
+        && SelectedDocument?.ClusterUri is not null
+        && !string.IsNullOrWhiteSpace(SelectedDocument.DatabaseName)
+        && !string.IsNullOrWhiteSpace(QueryText)
+        && !IsRunningQuery;
+
+    /// <summary>
+    /// Gets a value indicating whether ADX ingest command generation is visible.
+    /// </summary>
+    public bool IsIngestCommandOpen
+    {
+        get => isIngestCommandOpen;
+        private set => SetProperty(ref isIngestCommandOpen, value);
+    }
+
+    /// <summary>
+    /// Gets the append and replace modes available for generated commands.
+    /// </summary>
+    public IReadOnlyList<KustoIngestCommandMode> IngestCommandModes { get; }
+
+    /// <summary>
+    /// Gets ADX databases available as generated command targets.
+    /// </summary>
+    public IReadOnlyList<KustoDatabaseViewModel> IngestDestinationDatabases { get; private set; }
+
+    /// <summary>
+    /// Gets or sets the selected ADX destination database.
+    /// </summary>
+    public KustoDatabaseViewModel? IngestDestinationDatabase
+    {
+        get => ingestDestinationDatabase;
+        set => SetProperty(ref ingestDestinationDatabase, value);
+    }
+
+    /// <summary>
+    /// Gets or sets the ADX destination table identifier.
+    /// </summary>
+    public string IngestDestinationTableName
+    {
+        get => ingestDestinationTableName;
+        set => SetProperty(ref ingestDestinationTableName, value ?? string.Empty);
+    }
+
+    /// <summary>
+    /// Gets or sets whether the generated command appends or replaces.
+    /// </summary>
+    public KustoIngestCommandMode IngestCommandMode
+    {
+        get => ingestCommandMode;
+        set => SetProperty(ref ingestCommandMode, value);
+    }
+
+    /// <summary>
+    /// Gets the latest ingest command generation error.
+    /// </summary>
+    public string IngestCommandErrorText
+    {
+        get => ingestCommandErrorText;
+        private set
+        {
+            if (SetProperty(ref ingestCommandErrorText, value))
+            {
+                OnPropertyChanged(nameof(HasIngestCommandError));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether ingest command generation has an error.
+    /// </summary>
+    public bool HasIngestCommandError => !string.IsNullOrEmpty(IngestCommandErrorText);
+
+    /// <summary>
+    /// Gets a value indicating whether current results can generate a bounded ADX ingest command.
+    /// </summary>
+    public bool CanOpenIngestCommand => HasResultTable && !IsRunningQuery;
+
+    /// <summary>
     /// Gets a value indicating whether automation renaming is open.
     /// </summary>
     public bool IsRenameAutomationOpen
@@ -1302,6 +1535,16 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         get => isRenameAutomationOpen;
         private set => SetProperty(ref isRenameAutomationOpen, value);
     }
+
+    /// <summary>
+    /// Gets a value indicating whether automation deletion is awaiting confirmation.
+    /// </summary>
+    public bool IsDeleteAutomationOpen => automationPendingDeletion is not null;
+
+    /// <summary>
+    /// Gets the automation name shown in the deletion confirmation.
+    /// </summary>
+    public string DeleteAutomationName => automationPendingDeletion?.Name ?? string.Empty;
 
     /// <summary>
     /// Gets or sets the proposed automation name.
@@ -1508,12 +1751,62 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         get => selectedExplorerItem;
         set
         {
-            if (SetProperty(ref selectedExplorerItem, value) && value is KustoDatabaseViewModel database)
+            if (SetProperty(ref selectedExplorerItem, value))
             {
-                SelectDatabaseCommand.Execute(database);
+                OnPropertyChanged(nameof(CanDeleteSelectedLocalItem));
+                OpenDeleteLocalItemCommand.NotifyCanExecuteChanged();
+                if (value is KustoDatabaseViewModel database)
+                {
+                    SelectDatabaseCommand.Execute(database);
+                }
             }
         }
     }
+
+    /// <summary>
+    /// Gets a value indicating whether the selected Explorer node is a deletable Localhost database or table.
+    /// </summary>
+    public bool CanDeleteSelectedLocalItem => SelectedExplorerItem is KustoDatabaseViewModel { IsLocalhost: true }
+        || (SelectedExplorerItem is SchemaTableViewModel table && FindLocalDatabase(table) is not null);
+
+    /// <summary>
+    /// Gets a value indicating whether Localhost deletion confirmation is visible.
+    /// </summary>
+    public bool IsDeleteLocalItemOpen
+    {
+        get => isDeleteLocalItemOpen;
+        private set => SetProperty(ref isDeleteLocalItemOpen, value);
+    }
+
+    /// <summary>
+    /// Gets the Localhost deletion confirmation title.
+    /// </summary>
+    public string DeleteLocalItemTitle => localItemPendingDeletion switch
+    {
+        KustoDatabaseViewModel database => $"Delete database {database.Name}?",
+        SchemaTableViewModel table => $"Delete table {table.Name}?",
+        _ => "Delete Localhost item?",
+    };
+
+    /// <summary>
+    /// Gets the latest Localhost deletion error.
+    /// </summary>
+    public string DeleteLocalItemErrorText
+    {
+        get => deleteLocalItemErrorText;
+        private set
+        {
+            if (SetProperty(ref deleteLocalItemErrorText, value))
+            {
+                OnPropertyChanged(nameof(HasDeleteLocalItemError));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether Localhost deletion failed.
+    /// </summary>
+    public bool HasDeleteLocalItemError => !string.IsNullOrEmpty(DeleteLocalItemErrorText);
 
     /// <summary>
     /// Gets or sets the cluster URL entered in the Add Cluster dialog.
@@ -1901,9 +2194,16 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             if (SetProperty(ref isRunningQuery, value))
             {
                 OnPropertyChanged(nameof(CanRunQuery));
+                OnPropertyChanged(nameof(CanOpenShardQuery));
+                OnPropertyChanged(nameof(CanOpenIngestCommand));
                 OnPropertyChanged(nameof(CanRenderVisualization));
                 OnPropertyChanged(nameof(ShowResultEmptyState));
                 RunQueryCommand.NotifyCanExecuteChanged();
+                OpenShardQueryCommand.NotifyCanExecuteChanged();
+                OpenShardAndImportQueryCommand.NotifyCanExecuteChanged();
+                CloseShardQueryCommand.NotifyCanExecuteChanged();
+                RunShardedQueryCommand.NotifyCanExecuteChanged();
+                OpenIngestCommandCommand.NotifyCanExecuteChanged();
                 RenderVisualizationCommand.NotifyCanExecuteChanged();
                 CancelQueryCommand.NotifyCanExecuteChanged();
                 FixQueryWithCopilotCommand.NotifyCanExecuteChanged();
@@ -2213,6 +2513,40 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(message);
         StatusText = message;
+    }
+
+    /// <summary>
+    /// Imports one selected data stream into the active Localhost database or Scratch.
+    /// </summary>
+    /// <param name="source">The readable data stream.</param>
+    /// <param name="sourceName">The selected source filename.</param>
+    /// <param name="format">The detected data format.</param>
+    /// <param name="cancellationToken">Cancels parsing and persistence.</param>
+    /// <returns>A task that completes after the table is durable and selected.</returns>
+    public async Task ImportLocalDataAsync(
+        Stream source,
+        string sourceName,
+        KustoLocalDataFormat format,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
+        IKustoLocalWorkspaceService workspace = localWorkspaceService
+            ?? throw new InvalidOperationException("The Localhost workspace is unavailable.");
+        string databaseName = activeDatabase?.IsLocalhost == true ? activeDatabase.Name : "Scratch";
+        string tableName = CreateLocalTableName(sourceName);
+        KustoLocalTableInfo table = await workspace.ImportAsync(
+            source,
+            new KustoLocalImportRequest(databaseName, tableName, format),
+            cancellationToken);
+        KustoClusterViewModel cluster = Clusters.First(item => item.IsLocalhost);
+        await RefreshLocalhostClusterAsync(cluster, cancellationToken);
+        KustoDatabaseViewModel database = cluster.Databases.First(item => string.Equals(
+            item.Name,
+            databaseName,
+            StringComparison.Ordinal));
+        await SelectDatabaseAsync(database, cancellationToken);
+        StatusText = $"Imported {table.RowCount:N0} rows into {databaseName}.{tableName}";
     }
 
     /// <summary>
@@ -2561,7 +2895,6 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             ScheduleDocumentAutosave();
-            UpdateTabSearchResults();
         }
     }
 
@@ -2657,6 +2990,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             copilotRegistry.DetachAll();
+            TabSearch.PropertyChanged -= OnTabSearchPropertyChanged;
+            TabSearch.Dispose();
 
             Dashboard.SaveErrorChanged -= OnDashboardSaveErrorChanged;
             Dashboard.Dispose();
@@ -2967,23 +3302,6 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    private static KustoTabSearchResultViewModel CreateTextSearchResult(
-        KustoDocumentViewModel document,
-        int matchStart)
-    {
-        int lineStart = document.Text.LastIndexOf('\n', matchStart);
-        lineStart = lineStart < 0 ? 0 : lineStart + 1;
-        int lineEnd = document.Text.IndexOf('\n', matchStart);
-        lineEnd = lineEnd < 0 ? document.Text.Length : lineEnd;
-        int lineNumber = 1 + document.Text.AsSpan(0, matchStart).Count('\n');
-        string previewText = document.Text[lineStart..lineEnd].Trim();
-        return new KustoTabSearchResultViewModel(
-            document,
-            matchStart,
-            $"Line {lineNumber:N0}",
-            previewText);
-    }
-
     private static string CreateRecordedSessionCopilotSummary(
         KustoRecordedSessionViewModel session,
         KustoDatabaseSchema? schema)
@@ -3023,6 +3341,61 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         return summaryText.Length <= MaximumSummaryLength
             ? summaryText
             : summaryText[..MaximumSummaryLength] + Environment.NewLine + "(metadata truncated)";
+    }
+
+    private static string CreateLocalTableName(string sourceName)
+    {
+        string baseName = Path.GetFileNameWithoutExtension(sourceName);
+        StringBuilder name = new(baseName.Length);
+        foreach (char character in baseName)
+        {
+            name.Append(char.IsLetterOrDigit(character) || character == '_' ? character : '_');
+        }
+
+        string normalized = name.ToString().Trim('_');
+        if (normalized.Length == 0)
+        {
+            normalized = "ImportedData";
+        }
+
+        if (char.IsDigit(normalized[0]))
+        {
+            normalized = $"_{normalized}";
+        }
+
+        return normalized.Length <= 80 ? normalized : normalized[..80];
+    }
+
+    private static KustoDatabaseConnection CreateLocalDatabaseConnection(KustoLocalDatabaseInfo database)
+    {
+        KustoTableSchema[] tables = database.Tables.Select(table => new KustoTableSchema(
+            table.Name,
+            table.Columns.Select(column => new KustoColumnSchema(
+                column.Name,
+                GetLocalScalarType(column.TypeName))))).ToArray();
+        KustoDatabaseSchema schema = new(
+            KustoDataSourceTarget.LocalhostClusterName,
+            database.Name,
+            tables);
+        return new KustoDatabaseConnection(database.Name, database.Name, schema);
+    }
+
+    private static KustoScalarType GetLocalScalarType(string typeName)
+    {
+        return typeName switch
+        {
+            "bool" => KustoScalarType.Bool,
+            "datetime" => KustoScalarType.DateTime,
+            "decimal" => KustoScalarType.FixedPoint,
+            "dynamic" => KustoScalarType.Dynamic,
+            "guid" => KustoScalarType.Identifier,
+            "int" => KustoScalarType.WholeNumber,
+            "long" => KustoScalarType.WideInteger,
+            "real" => KustoScalarType.Real,
+            "string" => KustoScalarType.Text,
+            "timespan" => KustoScalarType.TimeSpan,
+            _ => KustoScalarType.Text,
+        };
     }
 
     private List<List<KustoDocumentViewModel>> CreateDocumentBlocks()
@@ -3072,7 +3445,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private void ActivateSelectedDocument()
     {
-        activeDatabase = ResolveDatabase(SelectedDocument?.ClusterUri, SelectedDocument?.DatabaseName);
+        activeDatabase = ResolveDatabase(SelectedDocument?.Target);
         selectedExplorerItem = activeDatabase?.IsSchemaLoaded == true ? activeDatabase : null;
         OnPropertyChanged(nameof(SelectedExplorerItem));
         ConnectionStatusText = GetConnectionStatusText(activeDatabase);
@@ -3094,12 +3467,12 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         _ = copilotRegistry.GetOrCreateDocumentConversation(document.Id);
         documentOutputStates.Add(document.Id, new KustoDocumentOutputState());
         Documents.Add(document);
-        UpdateTabSearchResults();
     }
 
     private void CancelQuery()
     {
         RunQueryCommand.Cancel();
+        RunShardedQueryCommand.Cancel();
     }
 
     private void CompleteGraphImportChoice(GraphImportMode? importMode)
@@ -3122,11 +3495,10 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         Documents.Remove(document);
         copilotRegistry.RemoveDocumentConversation(document.Id);
         documentOutputStates.Remove(document.Id);
-        UpdateTabSearchResults();
 
         if (Documents.Count == 0)
         {
-            KustoDocument replacement = CreateDocument(string.Empty, activeDatabase?.ClusterUri, activeDatabase?.Name);
+            KustoDocument replacement = CreateDocument(string.Empty, activeDatabase?.Target);
             AddDocument(CreateDocumentViewModel(replacement));
         }
 
@@ -3168,6 +3540,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         QueryErrorHighlight = null;
         ResultSummary = "Run a query to see results";
         OnPropertyChanged(nameof(HasResultTable));
+        OnPropertyChanged(nameof(CanOpenIngestCommand));
         OnPropertyChanged(nameof(ShowVisualizationChoices));
         OnPropertyChanged(nameof(ResultTableMinimumWidth));
         OnPropertyChanged(nameof(VisualizationEmptyTitle));
@@ -3176,6 +3549,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowResultEmptyState));
         RenderVisualizationCommand.NotifyCanExecuteChanged();
         OpenConditionalFormattingCommand.NotifyCanExecuteChanged();
+        OpenIngestCommandCommand.NotifyCanExecuteChanged();
         AddConditionalFormattingRuleCommand.NotifyCanExecuteChanged();
         AddCellFilterCommand.NotifyCanExecuteChanged();
         AddRowFilterCommand.NotifyCanExecuteChanged();
@@ -3208,7 +3582,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
                 ResultSummary,
                 SelectedOutputTabIndex,
                 InspectedResultCell,
-                queryInfo);
+                queryInfo,
+                ResultPageIndex: resultPageIndex);
         }
     }
 
@@ -3218,6 +3593,12 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             && documentOutputStates.TryGetValue(document.Id, out KustoDocumentOutputState? existingState)
                 ? existingState
                 : new KustoDocumentOutputState();
+        if (document is not null && state.PendingResult is not null)
+        {
+            state = MaterializeDocumentOutput(document, state);
+            documentOutputStates[document.Id] = state;
+        }
+
         activeResultTable = state.ResultTable;
         activeExecutedClusterUri = state.ExecutedClusterUri;
         activeExecutedDatabaseName = state.ExecutedDatabaseName;
@@ -3235,6 +3616,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         ResultRows.Clear();
         resultSourceRows.Clear();
         resultSearchText = state.ResultSearchText;
+        resultPageIndex = state.ResultPageIndex;
 
         foreach (KustoResultColumnViewModel column in state.ResultColumns)
         {
@@ -3247,7 +3629,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             resultSourceRows.Add(row);
         }
 
-        ApplyResultView();
+        ApplyResultView(resetPage: false);
         ApplyRecordingAnnotations();
 
         Visualization = state.Visualization;
@@ -3258,6 +3640,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         SelectedOutputTabIndex = state.SelectedOutputTabIndex;
         QueryInfo.CopyFrom(state.QueryInfo);
         OnPropertyChanged(nameof(HasResultTable));
+        OnPropertyChanged(nameof(CanOpenIngestCommand));
         OnPropertyChanged(nameof(ShowVisualizationChoices));
         OnPropertyChanged(nameof(ResultTableMinimumWidth));
         OnPropertyChanged(nameof(VisualizationEmptyTitle));
@@ -3266,6 +3649,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowResultEmptyState));
         RenderVisualizationCommand.NotifyCanExecuteChanged();
         OpenConditionalFormattingCommand.NotifyCanExecuteChanged();
+        OpenIngestCommandCommand.NotifyCanExecuteChanged();
         AddConditionalFormattingRuleCommand.NotifyCanExecuteChanged();
         AddCellFilterCommand.NotifyCanExecuteChanged();
         AddRowFilterCommand.NotifyCanExecuteChanged();
@@ -3287,8 +3671,16 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private KustoDocument CreateDocument(string text, Uri? clusterUri, string? databaseName)
     {
+        KustoDataSourceTarget? target = clusterUri is null || string.IsNullOrWhiteSpace(databaseName)
+            ? null
+            : KustoDataSourceTarget.CreateAdx(clusterUri, databaseName);
+        return CreateDocument(text, target);
+    }
+
+    private KustoDocument CreateDocument(string text, KustoDataSourceTarget? target)
+    {
         string title = GetNextDocumentTitle();
-        return new KustoDocument(Guid.NewGuid(), title, text, 0, clusterUri, databaseName);
+        return new KustoDocument(Guid.NewGuid(), title, text, 0, target);
     }
 
     private KustoDocumentWorkspace CreateDocumentWorkspace()
@@ -3299,7 +3691,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private void CreateNewDocument()
     {
-        KustoDocument document = CreateDocument(string.Empty, activeDatabase?.ClusterUri, activeDatabase?.Name);
+        KustoDocument document = CreateDocument(string.Empty, activeDatabase?.Target);
         KustoDocumentViewModel viewModel = CreateDocumentViewModel(document);
         AddDocument(viewModel);
         SelectedDocument = viewModel;
@@ -3407,9 +3799,9 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
         KustoDatabaseSchema? schema = selectedExecution is null
             ? null
-            : ResolveDatabase(selectedExecution.ClusterUri, selectedExecution.DatabaseName)?.Schema;
+            : ResolveDatabase(selectedExecution.Target)?.Schema;
         string targetText = Copilot.ShareSchema && selectedExecution is not null
-            ? $"{selectedExecution.ClusterUri.Host} / {selectedExecution.DatabaseName}"
+            ? $"{selectedExecution.Target.ClusterName} / {selectedExecution.DatabaseName}"
             : HiddenTargetText;
         return new KustoCopilotContext(
             session.Id,
@@ -3719,7 +4111,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
         KustoDocument source = SelectedDocument?.CreateDocument()
             ?? throw new InvalidOperationException("Select a query tab before creating a Copilot query.");
-        KustoDocument document = CreateDocument(queryText, source.ClusterUri, source.DatabaseName);
+        KustoDocument document = CreateDocument(queryText, source.Target);
         KustoDocumentViewModel viewModel = CreateDocumentViewModel(document);
         AddDocument(viewModel);
         SelectedDocument = viewModel;
@@ -3792,61 +4184,26 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         StatusText = "Added Copilot query to end of current tab";
     }
 
-    private void UpdateTabSearchResults()
+    private void NavigateToSearchResult(KustoDocumentViewModel document, int matchStart)
     {
-        TabSearchResults.Clear();
-        string searchText = TabSearchText.Trim();
-
-        if (searchText.Length > 0)
-        {
-            foreach (KustoDocumentViewModel document in Documents)
-            {
-                AddDocumentSearchResults(document, searchText);
-            }
-        }
-
-        IsTabSearchOpen = searchText.Length > 0;
-        OnPropertyChanged(nameof(TabSearchSummary));
-        OnPropertyChanged(nameof(HasTabSearchResults));
+        SelectedDocument = document;
+        document.CaretPosition = matchStart;
     }
 
-    private void AddDocumentSearchResults(KustoDocumentViewModel document, string searchText)
+    private void OnTabSearchPropertyChanged(object? sender, PropertyChangedEventArgs eventArguments)
     {
-        if (document.Title.Contains(searchText, StringComparison.OrdinalIgnoreCase))
+        string? propertyName = eventArguments.PropertyName switch
         {
-            TabSearchResults.Add(new KustoTabSearchResultViewModel(
-                document,
-                0,
-                "Tab title",
-                document.Title));
-        }
-
-        int searchStart = 0;
-        int matchStart;
-        while ((matchStart = document.Text.IndexOf(
-            searchText,
-            searchStart,
-            StringComparison.OrdinalIgnoreCase)) >= 0)
+            nameof(KustoTabSearchViewModel.SearchText) => nameof(TabSearchText),
+            nameof(KustoTabSearchViewModel.IsOpen) => nameof(IsTabSearchOpen),
+            nameof(KustoTabSearchViewModel.Summary) => nameof(TabSearchSummary),
+            nameof(KustoTabSearchViewModel.HasResults) => nameof(HasTabSearchResults),
+            _ => null,
+        };
+        if (propertyName is not null)
         {
-            TabSearchResults.Add(CreateTextSearchResult(document, matchStart));
-            searchStart = matchStart + searchText.Length;
+            OnPropertyChanged(propertyName);
         }
-    }
-
-    private void SelectTabSearchResult(KustoTabSearchResultViewModel? result)
-    {
-        if (result is not null)
-        {
-            SelectedDocument = result.Document;
-            result.Document.CaretPosition = result.MatchStart;
-            CloseTabSearch();
-        }
-    }
-
-    private void CloseTabSearch()
-    {
-        TabSearchText = string.Empty;
-        IsTabSearchOpen = false;
     }
 
     private KustoDatabaseViewModel? GetFirstLoadedDatabase()
@@ -3891,13 +4248,6 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             }
         }
 
-        if (TabSearchText.Length > 0
-            && eventArguments.PropertyName is nameof(KustoDocumentViewModel.Text)
-                or nameof(KustoDocumentViewModel.Title))
-        {
-            UpdateTabSearchResults();
-        }
-
         ScheduleDocumentAutosave();
     }
 
@@ -3922,10 +4272,22 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         return database;
     }
 
+    private KustoDatabaseViewModel? ResolveDatabase(KustoDataSourceTarget? target)
+    {
+        if (target is null)
+        {
+            return null;
+        }
+
+        return Clusters
+            .SelectMany(cluster => cluster.Databases)
+            .FirstOrDefault(candidate => candidate.Target.Equals(target));
+    }
+
     private async Task RunQueryAsync(CancellationToken cancellationToken)
     {
         string documentSnapshot = QueryText;
-        KustoQuerySelection? executedSelection = null;
+        KustoQueryExecution? execution = null;
         Guid? recordedExecutionId = null;
         bool recordingFinalized = false;
         IsRunningQuery = true;
@@ -3946,35 +4308,59 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
                 ?? throw new InvalidOperationException("Select a query tab before running.");
             KustoQuerySelection selection = languageService.GetQueryAtPosition(QueryText, CaretPosition)
                 ?? throw new InvalidOperationException("Place the caret inside a KQL query before running.");
-            executedSelection = selection;
             DateTimeOffset startedAtUtc = DateTimeOffset.UtcNow;
-            QueryInfo.Begin(selection.Text, database.ClusterUri, database.Name, startedAtUtc);
-            KustoQueryRequest request = new(database.ClusterUri, database.Name, selection.Text);
+            execution = CaptureQueryExecution(document, selection, database.Target, startedAtUtc);
             recordedExecutionId = await Recording.BeginExecutionAsync(
                 document.Id,
                 document.Title,
-                request,
-                GetActiveDatabaseSchema(),
+                database.Target,
+                selection.Text,
+                execution.DatabaseSchema,
                 startedAtUtc,
                 cancellationToken);
-            KustoGraphQueryPlan? graphPlan = languageService.GetGraphQueryPlanAtPosition(
-                QueryText,
-                CaretPosition);
-            bool completed = graphPlan is null
-                ? await ExecuteRecordedTabularQueryAsync(request, recordedExecutionId, cancellationToken)
-                : await ExecuteRecordedGraphQueryAsync(
-                    request,
-                    graphPlan,
-                    document,
-                    recordedExecutionId,
-                    cancellationToken);
-            recordingFinalized = true;
-            if (!completed)
+            if (database.IsLocalhost && execution.GraphPlan is not null)
             {
-                return;
+                throw new InvalidOperationException("Graph ingestion is not available for Localhost queries yet.");
             }
 
-            ConnectionStatusText = "Connected";
+            if (execution.GraphPlan is null)
+            {
+                KustoQueryResult result = await ExecuteTabularQueryAsync(execution, cancellationToken);
+                KustoVisualization? effectiveVisualization = result.Visualization ?? execution.Visualization;
+                execution.QueryInfo.Complete(result, effectiveVisualization, DateTimeOffset.Now);
+                bool retained = await Recording.CompleteExecutionAsync(
+                    recordedExecutionId,
+                    new KustoRecordedExecutionCompletion(
+                        KustoRecordedExecutionStatus.Succeeded,
+                        DateTimeOffset.UtcNow,
+                        result,
+                        null));
+                recordingFinalized = true;
+                await ApplyQueryResultAsync(
+                    execution,
+                    result,
+                    effectiveVisualization,
+                    retained ? recordedExecutionId : null,
+                    cancellationToken);
+                await TryRefreshRecordedInvestigationAsync(retained, cancellationToken);
+                StatusText = $"{execution.CompletionPrefix} completed in {result.Duration.TotalMilliseconds:N0} ms";
+            }
+            else
+            {
+                bool completed = await ExecuteRecordedGraphQueryAsync(
+                    execution,
+                    recordedExecutionId,
+                    cancellationToken);
+                recordingFinalized = true;
+                if (!completed)
+                {
+                    return;
+                }
+
+                await TryRefreshRecordedInvestigationAsync(recordedExecutionId is not null, cancellationToken);
+            }
+
+            ConnectionStatusText = database.IsLocalhost ? "Localhost" : "Connected";
         }
         catch (GraphIdentityResolutionCanceledException)
         {
@@ -3984,9 +4370,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
                 KustoRecordedExecutionStatus.Canceled,
                 null);
 
-            ResultSummary = "Graph import canceled";
+            ApplyQueryFailure(execution, "Graph import canceled", null);
             StatusText = "Graph import canceled";
-            QueryInfo.FinishWithStatus("Canceled", DateTimeOffset.Now);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -3996,9 +4381,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
                 KustoRecordedExecutionStatus.Canceled,
                 null);
 
-            ResultSummary = "Query canceled";
+            ApplyQueryFailure(execution, "Query canceled", null);
             StatusText = "Query canceled";
-            QueryInfo.FinishWithStatus("Canceled", DateTimeOffset.Now);
         }
         catch (Exception exception)
         {
@@ -4008,14 +4392,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
                 KustoRecordedExecutionStatus.Failed,
                 exception.Message);
 
-            ClearQueryResults();
-            QueryErrorText = exception.Message;
-            QueryErrorHighlight = string.Equals(QueryText, documentSnapshot, StringComparison.Ordinal)
-                ? KustoQueryErrorLocator.Locate(exception, executedSelection, documentSnapshot)
-                : null;
-            ResultSummary = "Query failed";
+            ApplyQueryFailure(execution, "Query failed", exception, documentSnapshot);
             StatusText = "Query failed";
-            QueryInfo.FinishWithStatus(exception.Message, DateTimeOffset.Now);
         }
         finally
         {
@@ -4023,6 +4401,374 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             MarkRecordedCellCommand.NotifyCanExecuteChanged();
             MarkRecordedColumnCommand.NotifyCanExecuteChanged();
             UnmarkRecordedCellCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    private void OpenShardQuery(bool persistToLocalhost)
+    {
+        ShardQueryErrorText = string.Empty;
+        try
+        {
+            KustoDocumentViewModel document = SelectedDocument
+                ?? throw new InvalidOperationException("Select a query tab before configuring shards.");
+            Uri clusterUri = document.ClusterUri
+                ?? throw new InvalidOperationException("Select an ADX database before configuring shards.");
+            string databaseName = document.DatabaseName
+                ?? throw new InvalidOperationException("Select an ADX database before configuring shards.");
+            KustoQuerySelection selection = languageService.GetQueryAtPosition(QueryText, CaretPosition)
+                ?? throw new InvalidOperationException("Place the caret inside the KQL query to shard.");
+            IReadOnlyList<KustoDeclaredQueryParameter> parameters = languageService
+                .GetDeclaredQueryParameters(selection.Text);
+            if (parameters.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "The query must declare at least one typed query parameter before it can be sharded.");
+            }
+
+            shardBaseQuery = new KustoQueryRequest(clusterUri, databaseName, selection.Text);
+            ShardConfiguration.Reset(parameters, "Scratch");
+            ShardConfiguration.PersistToLocalhost = persistToLocalhost;
+            IsShardQueryOpen = true;
+        }
+        catch (InvalidOperationException exception)
+        {
+            ShardQueryErrorText = exception.Message;
+            StatusText = exception.Message;
+        }
+    }
+
+    private void CloseShardQuery()
+    {
+        IsShardQueryOpen = false;
+        ShardQueryErrorText = string.Empty;
+        shardBaseQuery = null;
+    }
+
+    private async Task RunShardedQueryAsync(CancellationToken cancellationToken)
+    {
+        IKustoShardedQueryService service = shardedQueryService
+            ?? throw new InvalidOperationException("Sharded query execution is unavailable.");
+        KustoQueryRequest baseQuery = shardBaseQuery
+            ?? throw new InvalidOperationException("Open sharding configuration before execution.");
+        KustoDocumentViewModel document = SelectedDocument
+            ?? throw new InvalidOperationException("Select a query tab before running shards.");
+        Guid? recordedExecutionId = null;
+        bool recordingFinalized = false;
+        IsRunningQuery = true;
+        ClearQueryResults();
+        ShardQueryErrorText = string.Empty;
+        ResultSummary = "Running bounded query shards";
+        StatusText = "Running query shards";
+        DateTimeOffset startedAtUtc = DateTimeOffset.UtcNow;
+        KustoQueryExecution execution = CaptureQueryExecution(
+            document,
+            new KustoQuerySelection(baseQuery.QueryText, 0, baseQuery.QueryText.Length),
+            baseQuery.Target,
+            startedAtUtc);
+
+        try
+        {
+            recordedExecutionId = await Recording.BeginExecutionAsync(
+                document.Id,
+                document.Title,
+                baseQuery.Target,
+                baseQuery.QueryText,
+                execution.DatabaseSchema,
+                startedAtUtc,
+                cancellationToken);
+            KustoShardedQueryRequest request = ShardConfiguration.CreateRequest(baseQuery);
+            KustoShardedQueryResult shardedResult = await service.ExecuteAsync(request, cancellationToken);
+            KustoQueryResult result = shardedResult.Result;
+            KustoVisualization? effectiveVisualization = result.Visualization ?? execution.Visualization;
+            execution.QueryInfo.Complete(result, effectiveVisualization, DateTimeOffset.Now);
+            bool retained = await Recording.CompleteExecutionAsync(
+                recordedExecutionId,
+                new KustoRecordedExecutionCompletion(
+                    KustoRecordedExecutionStatus.Succeeded,
+                    DateTimeOffset.UtcNow,
+                    result,
+                    null));
+            recordingFinalized = true;
+            await ApplyQueryResultAsync(
+                execution,
+                result,
+                effectiveVisualization,
+                retained ? recordedExecutionId : null,
+                cancellationToken);
+            await TryRefreshRecordedInvestigationAsync(retained, cancellationToken);
+            ConnectionStatusText = "Connected";
+            string? refreshWarning = await TryRefreshShardDestinationAsync(request, cancellationToken);
+            StatusText = string.Create(
+                CultureInfo.CurrentCulture,
+                $"Combined {shardedResult.ShardCount:N0} shards and {shardedResult.RowCount:N0} rows");
+            if (refreshWarning is not null)
+            {
+                StatusText += $"; Localhost refresh failed: {refreshWarning}";
+            }
+
+            IsShardQueryOpen = false;
+            shardBaseQuery = null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await TryFinalizeRecordedExecutionAsync(
+                recordedExecutionId,
+                recordingFinalized,
+                KustoRecordedExecutionStatus.Canceled,
+                null);
+            ApplyQueryFailure(execution, "Sharded query canceled", null);
+            StatusText = "Sharded query canceled";
+        }
+        catch (Exception exception)
+        {
+            await TryFinalizeRecordedExecutionAsync(
+                recordedExecutionId,
+                recordingFinalized,
+                KustoRecordedExecutionStatus.Failed,
+                exception.Message);
+            ShardQueryErrorText = exception.Message;
+            ApplyQueryFailure(execution, "Sharded query failed", exception);
+            StatusText = "Sharded query failed";
+        }
+        finally
+        {
+            IsRunningQuery = false;
+            MarkRecordedCellCommand.NotifyCanExecuteChanged();
+            MarkRecordedColumnCommand.NotifyCanExecuteChanged();
+            UnmarkRecordedCellCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    private async Task<string?> TryRefreshShardDestinationAsync(
+        KustoShardedQueryRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.DestinationDatabaseName is null)
+        {
+            return null;
+        }
+
+        KustoClusterViewModel? localhost = Clusters.FirstOrDefault(cluster => cluster.IsLocalhost);
+        if (localhost is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            await RefreshLocalhostClusterAsync(localhost, cancellationToken);
+            return null;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return exception.Message;
+        }
+    }
+
+    private async Task TryRefreshRecordedInvestigationAsync(
+        bool retained,
+        CancellationToken cancellationToken)
+    {
+        if (!retained)
+        {
+            return;
+        }
+
+        KustoClusterViewModel? localhost = Clusters.FirstOrDefault(cluster => cluster.IsLocalhost);
+        if (localhost is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await RefreshLocalhostClusterAsync(localhost, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            StatusText = $"Recorded result saved; Localhost refresh failed: {exception.Message}";
+        }
+    }
+
+    private void OpenIngestCommand()
+    {
+        IngestCommandErrorText = string.Empty;
+        try
+        {
+            _ = activeResultTable
+                ?? throw new InvalidOperationException("Run a tabular query before generating an ingest command.");
+            IngestDestinationDatabases = Clusters
+                .SelectMany(cluster => cluster.Databases)
+                .Where(database => !database.IsLocalhost)
+                .ToArray();
+            OnPropertyChanged(nameof(IngestDestinationDatabases));
+            IngestDestinationDatabase = IngestDestinationDatabases.Count > 0
+                ? IngestDestinationDatabases[0]
+                : null;
+            if (IngestDestinationDatabase is null)
+            {
+                throw new InvalidOperationException("Add an ADX database before generating an ingest command.");
+            }
+
+            IngestDestinationTableName = "ImportedRows";
+            IngestCommandMode = KustoIngestCommandMode.Append;
+            IsIngestCommandOpen = true;
+        }
+        catch (InvalidOperationException exception)
+        {
+            IngestCommandErrorText = exception.Message;
+            StatusText = exception.Message;
+        }
+    }
+
+    private void CloseIngestCommand()
+    {
+        IsIngestCommandOpen = false;
+        IngestCommandErrorText = string.Empty;
+    }
+
+    private void GenerateIngestCommand()
+    {
+        IngestCommandErrorText = string.Empty;
+        try
+        {
+            KustoResultTable table = activeResultTable
+                ?? throw new InvalidOperationException("Run a tabular query before generating an ingest command.");
+            KustoDatabaseViewModel destination = IngestDestinationDatabase
+                ?? throw new InvalidOperationException("Select an ADX destination database.");
+            string commandText = KustoInlineIngestCommandGenerator.Generate(
+                table,
+                IngestDestinationTableName,
+                IngestCommandMode);
+            KustoDocument document = CreateDocument(commandText, destination.Target);
+            KustoDocumentViewModel viewModel = CreateDocumentViewModel(document);
+            AddDocument(viewModel);
+            SelectedDocument = viewModel;
+            IsIngestCommandOpen = false;
+            StatusText = "Generated ADX ingest command for review";
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or InvalidDataException
+            or InvalidOperationException)
+        {
+            IngestCommandErrorText = exception.Message;
+        }
+    }
+
+    private KustoDatabaseViewModel? FindLocalDatabase(SchemaTableViewModel table)
+    {
+        return Clusters
+            .Where(cluster => cluster.IsLocalhost)
+            .SelectMany(cluster => cluster.Databases)
+            .FirstOrDefault(database => database.Tables.Contains(table));
+    }
+
+    private void OpenDeleteLocalItem()
+    {
+        if (SelectedExplorerItem is not null)
+        {
+            OpenDeleteLocalItemCore(SelectedExplorerItem);
+        }
+    }
+
+    private void OpenDeleteLocalDatabase(KustoDatabaseViewModel database)
+    {
+        OpenDeleteLocalItemCore(database);
+    }
+
+    private void OpenDeleteLocalTable(
+        KustoDatabaseViewModel database,
+        SchemaTableViewModel table)
+    {
+        _ = database;
+        OpenDeleteLocalItemCore(table);
+    }
+
+    private void OpenDeleteLocalItemCore(object item)
+    {
+        selectedExplorerItem = item;
+        OnPropertyChanged(nameof(SelectedExplorerItem));
+        localItemPendingDeletion = item;
+        DeleteLocalItemErrorText = string.Empty;
+        OnPropertyChanged(nameof(DeleteLocalItemTitle));
+        IsDeleteLocalItemOpen = true;
+        ConfirmDeleteLocalItemCommand.NotifyCanExecuteChanged();
+    }
+
+    private void CloseDeleteLocalItem()
+    {
+        IsDeleteLocalItemOpen = false;
+        localItemPendingDeletion = null;
+        DeleteLocalItemErrorText = string.Empty;
+        ConfirmDeleteLocalItemCommand.NotifyCanExecuteChanged();
+    }
+
+    private async Task ConfirmDeleteLocalItemAsync(CancellationToken cancellationToken)
+    {
+        IKustoLocalWorkspaceService workspace = localWorkspaceService
+            ?? throw new InvalidOperationException("The Localhost workspace is unavailable.");
+        try
+        {
+            string databaseName;
+            if (localItemPendingDeletion is KustoDatabaseViewModel database)
+            {
+                databaseName = database.Name;
+                EnsureLocalDeletionAllowed(databaseName);
+                await workspace.DeleteDatabaseAsync(databaseName, cancellationToken);
+            }
+            else if (localItemPendingDeletion is SchemaTableViewModel table)
+            {
+                databaseName = FindLocalDatabase(table)?.Name
+                    ?? throw new InvalidOperationException("The selected Localhost table is no longer available.");
+                EnsureLocalDeletionAllowed(databaseName);
+                await workspace.DeleteTableAsync(databaseName, table.Name, cancellationToken);
+            }
+            else
+            {
+                throw new InvalidOperationException("Select a Localhost database or table to delete.");
+            }
+
+            KustoClusterViewModel localhost = Clusters.Single(cluster => cluster.IsLocalhost);
+            await RefreshLocalhostClusterAsync(localhost, cancellationToken);
+            if (Recording.IsAvailable)
+            {
+                await Recording.RefreshCommand.ExecuteAsync(null);
+            }
+
+            KustoDatabaseViewModel? replacement = localhost.Databases.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, databaseName, StringComparison.Ordinal));
+            selectedExplorerItem = replacement;
+            OnPropertyChanged(nameof(SelectedExplorerItem));
+            if (replacement is not null)
+            {
+                await SelectDatabaseAsync(replacement, cancellationToken);
+            }
+            else if (activeDatabase?.IsLocalhost == true
+                && string.Equals(activeDatabase.Name, databaseName, StringComparison.Ordinal))
+            {
+                activeDatabase = null;
+                NotifyActiveDatabaseChanged();
+            }
+
+            CloseDeleteLocalItem();
+            StatusText = "Deleted Localhost item";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            DeleteLocalItemErrorText = "Deletion canceled.";
+        }
+        catch (Exception exception)
+        {
+            DeleteLocalItemErrorText = exception.Message;
+        }
+    }
+
+    private void EnsureLocalDeletionAllowed(string databaseName)
+    {
+        if (Recording.HasActiveRecording
+            && string.Equals(Recording.ActiveSessionName, databaseName, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Stop recording before deleting investigation data.");
         }
     }
 
@@ -4053,53 +4799,52 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task<bool> ExecuteRecordedTabularQueryAsync(
-        KustoQueryRequest request,
-        Guid? recordedExecutionId,
+    private Task<KustoQueryResult> ExecuteTabularQueryAsync(
+        KustoQueryExecution execution,
         CancellationToken cancellationToken)
     {
-        KustoVisualization? queryVisualization = languageService.GetVisualizationAtPosition(
-            QueryText,
-            CaretPosition);
-        KustoQueryResult result = await queryService.ExecuteAsync(request, cancellationToken);
-        KustoVisualization? effectiveVisualization = result.Visualization ?? queryVisualization;
-        await ApplyQueryResultAsync(
-            result,
-            effectiveVisualization,
+        if (execution.Target.Kind != KustoDataSourceKind.Localhost)
+        {
+            return queryService.ExecuteAsync(
+                new KustoQueryRequest(execution.Target.ClusterUri!, execution.Target.DatabaseName, execution.Selection.Text),
+                cancellationToken);
+        }
+
+        if (federatedQueryService?.IsFederatedQuery(execution.Selection.Text, execution.Target.DatabaseName) == true)
+        {
+            execution.CompletionPrefix = "Federated query";
+            return federatedQueryService.ExecuteAsync(
+                execution.Selection.Text,
+                execution.Target.DatabaseName,
+                cancellationToken);
+        }
+
+        IKustoLocalWorkspaceService service = localWorkspaceService
+            ?? throw new InvalidOperationException("The Localhost workspace is unavailable.");
+        execution.CompletionPrefix = "Local query";
+        return service.ExecuteAsync(
+            new KustoLocalQueryRequest(execution.Target.DatabaseName, execution.Selection.Text),
             cancellationToken);
-        activeExecutedClusterUri = request.ClusterUri;
-        activeExecutedDatabaseName = request.DatabaseName;
-        activeExecutedQueryText = request.QueryText;
-        QueryInfo.Complete(result, effectiveVisualization, DateTimeOffset.Now);
-        bool retained = await Recording.CompleteExecutionAsync(
-            recordedExecutionId,
-            new KustoRecordedExecutionCompletion(
-                KustoRecordedExecutionStatus.Succeeded,
-                DateTimeOffset.UtcNow,
-                result,
-                null));
-        activeRecordedExecutionId = retained ? recordedExecutionId : null;
-        ApplyRecordingAnnotations();
-        StatusText = $"Query completed in {result.Duration.TotalMilliseconds:N0} ms";
-        return true;
     }
 
     private async Task<bool> ExecuteRecordedGraphQueryAsync(
-        KustoQueryRequest request,
-        KustoGraphQueryPlan graphPlan,
-        KustoDocumentViewModel document,
+        KustoQueryExecution execution,
         Guid? recordedExecutionId,
         CancellationToken cancellationToken)
     {
+        KustoQueryRequest request = new(
+            execution.Target.ClusterUri!,
+            execution.Target.DatabaseName,
+            execution.Selection.Text);
+        KustoGraphQueryPlan graphPlan = execution.GraphPlan!;
         GraphStateSummary graphState = await graphStore.GetStateAsync(cancellationToken);
         GraphImportMode? importMode = graphState.IsEmpty
             ? GraphImportMode.Add
             : await GetGraphImportModeAsync(graphState, cancellationToken);
         if (importMode is null)
         {
-            ResultSummary = "Graph query canceled";
+            ApplyQueryFailure(execution, "Graph query canceled", null);
             StatusText = "Graph query canceled";
-            QueryInfo.FinishWithStatus("Canceled", DateTimeOffset.Now);
             await Recording.CompleteExecutionAsync(
                 recordedExecutionId,
                 new KustoRecordedExecutionCompletion(
@@ -4110,7 +4855,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             return false;
         }
 
-        ResultSummary = "Streaming graph nodes and edges";
+        SetQueryProgress(execution, "Streaming graph nodes and edges");
         StatusText = "Running graph query";
         TaskScheduler identityResolutionScheduler = SynchronizationContext.Current is null
             ? TaskScheduler.Current
@@ -4121,8 +4866,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             new GraphWriteTarget(graphState.Snapshot),
             importMode.Value,
             GraphIngestionSourceKind.ManualQuery,
-            document.Id,
-            document.Title,
+            execution.Document.Id,
+            execution.Document.Title,
             (conflict, identityCancellationToken) => ResolveGraphIdentityConflictAsync(
                 identityResolutionScheduler,
                 conflict,
@@ -4130,11 +4875,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         KustoGraphIngestionResult graphResult = await graphIngestionService.ExecuteAsync(
             graphRequest,
             cancellationToken);
-        QueryInfo.CompleteGraph(graphResult, DateTimeOffset.Now);
-        await ApplyGraphQueryResultAsync(graphResult, cancellationToken);
-        activeExecutedClusterUri = request.ClusterUri;
-        activeExecutedDatabaseName = request.DatabaseName;
-        activeExecutedQueryText = request.QueryText;
+        execution.QueryInfo.CompleteGraph(graphResult, DateTimeOffset.Now);
         KustoResultTable? recordedTable = graphResult.Export.ResultTable;
         KustoQueryResultCompleteness completeness = recordedTable is not null
             && recordedTable.Rows.Count < graphResult.Export.EdgeCount
@@ -4151,9 +4892,27 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
                 DateTimeOffset.UtcNow,
                 recordedResult,
                 null));
-        activeRecordedExecutionId = retained ? recordedExecutionId : null;
-        WorkbenchMode = KustoWorkbenchMode.Graph;
-        await Graph.RefreshAsync(cancellationToken);
+        await ApplyQueryResultAsync(
+            execution,
+            recordedResult,
+            null,
+            retained ? recordedExecutionId : null,
+            cancellationToken);
+        if (recordedTable is null)
+        {
+            SetQueryProgress(execution, $"Imported {graphResult.Export.NodeCount:N0} nodes and {graphResult.Export.EdgeCount:N0} edges");
+        }
+        else if (recordedTable.Rows.Count < graphResult.Export.EdgeCount)
+        {
+            SetQueryProgress(execution, $"Showing {recordedTable.Rows.Count:N0} of {graphResult.Export.EdgeCount:N0} graph edge rows · {graphResult.Export.Duration.TotalMilliseconds:N0} ms");
+        }
+
+        if (SelectedDocument?.Id == execution.Document.Id)
+        {
+            WorkbenchMode = KustoWorkbenchMode.Graph;
+            await Graph.RefreshAsync(cancellationToken);
+        }
+
         StatusText = $"Graph query completed in {graphResult.Export.Duration.TotalMilliseconds:N0} ms";
         return true;
     }
@@ -4284,118 +5043,110 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     private async Task ApplyQueryResultAsync(
+        KustoQueryExecution execution,
         KustoQueryResult result,
         KustoVisualization? visualizationInstructions,
+        Guid? recordedExecutionId,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         int resultRowCount = result.Tables.Count > 0 ? result.Tables[0].Rows.Count : 0;
         using WorkbenchPerformanceScope applyMeasurement = new(
             performanceSink,
             "results.apply",
             resultRowCount);
-        ClearQueryResults();
         KustoResultTable? primaryTable = result.Tables.Count > 0 ? result.Tables[0] : null;
-
-        if (primaryTable is not null)
+        KustoDocumentOutputState state = new KustoDocumentOutputState() with
         {
-            activeResultTable = primaryTable;
-            IReadOnlyList<KustoResultColumnViewModel> resultColumns;
-            using (new WorkbenchPerformanceScope(
-                performanceSink,
-                "results.columns.size",
-                primaryTable.Rows.Count))
-            {
-                resultColumns = KustoResultColumnViewModel.CreateForTable(primaryTable);
-            }
-
-            IReadOnlyList<double> columnWidths = resultColumns
-                .Select(column => column.DisplayWidth)
-                .ToArray();
-            foreach (KustoResultColumnViewModel column in resultColumns)
-            {
-                ResultColumns.Add(column);
-                column.PropertyChanged += OnResultColumnPropertyChanged;
-            }
-
-            ResultSummary = $"{primaryTable.Rows.Count:N0} rows · {primaryTable.Columns.Count:N0} columns · {result.Duration.TotalMilliseconds:N0} ms";
-            int initialRowCount = await ProjectResultRowsAsync(
-                primaryTable,
-                columnWidths,
-                cancellationToken);
-            ApplyRecordingAnnotations();
-            long remainingRowsOperationId = performanceSink.StartOperation(
-                "results.rows.remaining-project",
-                Math.Max(0, primaryTable.Rows.Count - initialRowCount));
-            performanceSink.CompleteOperation(
-                remainingRowsOperationId,
-                primaryTable.Rows.Count > initialRowCount ? "deferred" : "completed");
-
-            if (visualizationInstructions is not null)
-            {
-                ApplyVisualization(visualizationInstructions);
-            }
-        }
-        else
+            ResultTable = primaryTable,
+            ExecutedClusterUri = execution.Target.ClusterUri,
+            ExecutedDatabaseName = execution.Target.DatabaseName,
+            ExecutedQueryText = execution.Selection.Text,
+            RecordedExecutionId = recordedExecutionId,
+            QueryInfo = execution.QueryInfo,
+            PendingResult = result,
+            PendingVisualization = visualizationInstructions,
+            ResultSummary = primaryTable is null
+                ? $"Completed with no tabular result · {result.Duration.TotalMilliseconds:N0} ms"
+                : $"{primaryTable.Rows.Count:N0} rows · {primaryTable.Columns.Count:N0} columns · {result.Duration.TotalMilliseconds:N0} ms",
+        };
+        CommitDocumentOutput(execution.Document, state);
+        if (SelectedDocument?.Id != execution.Document.Id)
         {
-            ResultSummary = $"Completed with no tabular result · {result.Duration.TotalMilliseconds:N0} ms";
+            return;
         }
 
-        OnPropertyChanged(nameof(HasResultTable));
-        OnPropertyChanged(nameof(ShowVisualizationChoices));
-        OnPropertyChanged(nameof(ResultTableMinimumWidth));
-        OnPropertyChanged(nameof(VisualizationEmptyTitle));
-        OnPropertyChanged(nameof(VisualizationEmptyMessage));
-        OnPropertyChanged(nameof(CanRenderVisualization));
-        OnPropertyChanged(nameof(ShowResultEmptyState));
-        RenderVisualizationCommand.NotifyCanExecuteChanged();
-        OpenConditionalFormattingCommand.NotifyCanExecuteChanged();
-        AddConditionalFormattingRuleCommand.NotifyCanExecuteChanged();
+        if (visualizationInstructions?.Kind == KustoVisualizationKind.Graph)
+        {
+            await ShowGraphCommand.ExecuteAsync(null);
+        }
+
+        if (resultRowCount > 0)
+        {
+            long initialPageOperationId = performanceSink.StartOperation("results.initial-page.paint", resultRowCount);
+            await performanceSink.CompleteOperationAfterRenderAsync(
+                initialPageOperationId,
+                $"rows:{resultSourceRows.Count}");
+        }
     }
 
-    private async Task<int> ProjectResultRowsAsync(
-        KustoResultTable table,
-        IReadOnlyList<double> columnWidths,
-        CancellationToken cancellationToken)
+    private KustoDocumentOutputState MaterializeDocumentOutput(
+        KustoDocumentViewModel document,
+        KustoDocumentOutputState state)
     {
-        int initialRowCount = Math.Min(ResultRowsPerPage, table.Rows.Count);
-        try
+        KustoResultTable? table = state.ResultTable;
+        if (table is null)
         {
-            using (new WorkbenchPerformanceScope(
-                performanceSink,
-                "results.rows.project",
-                initialRowCount))
-            {
-                for (int rowIndex = 0; rowIndex < initialRowCount; rowIndex++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    resultSourceRows.Add(new KustoResultRowViewModel(
-                        table.Rows[rowIndex],
-                        rowIndex,
-                        table.Columns,
-                        columnWidths));
+            return state with { PendingResult = null, PendingVisualization = null };
+        }
 
-                    if (rowIndex + 1 == initialRowCount)
-                    {
-                        ApplyResultFormatting();
-                        ApplyResultView();
-                        long initialPageOperationId = performanceSink.StartOperation(
-                            "results.initial-page.paint",
-                            table.Rows.Count);
-                        await performanceSink.CompleteOperationAfterRenderAsync(
-                            initialPageOperationId,
-                            $"rows:{initialRowCount}");
-                        cancellationToken.ThrowIfCancellationRequested();
-                    }
-                }
+        IReadOnlyList<KustoResultColumnViewModel> columns;
+        using (new WorkbenchPerformanceScope(performanceSink, "results.columns.size", table.Rows.Count))
+        {
+            columns = KustoResultColumnViewModel.CreateForTable(table);
+        }
+
+        double[] widths = columns.Select(column => column.DisplayWidth).ToArray();
+        bool requiresAllRows = document.ConditionalFormattingRules.Any(rule =>
+            rule.Comparison is KustoConditionalFormatOperator.TopPercent or KustoConditionalFormatOperator.BottomPercent);
+        int rowCount = requiresAllRows ? table.Rows.Count : Math.Min(ResultRowsPerPage, table.Rows.Count);
+        KustoResultRowViewModel[] rows;
+        using (new WorkbenchPerformanceScope(performanceSink, "results.rows.project", rowCount))
+        {
+            rows = Enumerable.Range(0, rowCount)
+                .Select(index => new KustoResultRowViewModel(table.Rows[index], index, table.Columns, widths))
+                .ToArray();
+            KustoResultFormattingEngine.Apply(table.Columns, rows, document.UseAlternatingRows, document.ConditionalFormattingRules);
+        }
+
+        long remainingRowsOperationId = performanceSink.StartOperation("results.rows.remaining-project", table.Rows.Count - rowCount);
+        performanceSink.CompleteOperation(remainingRowsOperationId, rowCount < table.Rows.Count ? "deferred" : "completed");
+        KustoVisualizationViewModel? createdVisualization = null;
+        string message = "Run a query to create a visualization";
+        int outputTab = 0;
+        if (state.PendingVisualization is KustoVisualization instructions)
+        {
+            if (instructions.Kind == KustoVisualizationKind.Table)
+            {
+                message = "Kusto requested tabular results";
+            }
+            else if (instructions.Kind != KustoVisualizationKind.Graph)
+            {
+                _ = KustoVisualizationViewModel.TryCreate(table, instructions, out createdVisualization, out message);
+                outputTab = 1;
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            ClearQueryResults();
-            throw;
-        }
 
-        return resultSourceRows.Count;
+        return state with
+        {
+            ResultColumns = columns,
+            ResultSourceRows = rows,
+            Visualization = createdVisualization,
+            VisualizationMessage = message,
+            SelectedOutputTabIndex = outputTab,
+            PendingResult = null,
+            PendingVisualization = null,
+        };
     }
 
     private bool MaterializeResultRowsThrough(int rowCount)
@@ -4443,28 +5194,82 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task ApplyGraphQueryResultAsync(
-        KustoGraphIngestionResult result,
-        CancellationToken cancellationToken)
+    private KustoQueryExecution CaptureQueryExecution(
+        KustoDocumentViewModel document,
+        KustoQuerySelection selection,
+        KustoDataSourceTarget target,
+        DateTimeOffset startedAtUtc)
     {
-        KustoResultTable? resultTable = result.Export.ResultTable;
+        KustoQueryInfoViewModel information = new();
+        information.Begin(selection.Text, target, startedAtUtc);
+        QueryInfo.CopyFrom(information);
+        SaveActiveDocumentOutput(document);
+        return new KustoQueryExecution(
+            document,
+            document.Text,
+            selection,
+            target,
+            GetActiveDatabaseSchema(),
+            languageService.GetGraphQueryPlanAtPosition(selection.Text, selection.Text.Length),
+            languageService.GetVisualizationAtPosition(selection.Text, selection.Text.Length),
+            information);
+    }
 
-        if (resultTable is null)
+    private void CommitDocumentOutput(KustoDocumentViewModel document, KustoDocumentOutputState state)
+    {
+        if (!documentOutputStates.ContainsKey(document.Id))
         {
-            ResultSummary = $"Imported {result.Export.NodeCount:N0} nodes and {result.Export.EdgeCount:N0} edges";
+            return;
         }
-        else
-        {
-            await ApplyQueryResultAsync(
-                new KustoQueryResult([resultTable], result.Export.Duration),
-                null,
-                cancellationToken);
 
-            if (resultTable.Rows.Count < result.Export.EdgeCount)
-            {
-                ResultSummary = $"Showing {resultTable.Rows.Count:N0} of {result.Export.EdgeCount:N0} graph edge rows · {result.Export.Duration.TotalMilliseconds:N0} ms";
-            }
+        documentOutputStates[document.Id] = state;
+        if (SelectedDocument?.Id == document.Id)
+        {
+            RestoreDocumentOutput(document);
         }
+    }
+
+    private void SetQueryProgress(KustoQueryExecution execution, string summary)
+    {
+        if (SelectedDocument?.Id == execution.Document.Id)
+        {
+            ResultSummary = summary;
+            SaveActiveDocumentOutput(execution.Document);
+        }
+        else if (documentOutputStates.TryGetValue(execution.Document.Id, out KustoDocumentOutputState? state))
+        {
+            documentOutputStates[execution.Document.Id] = state with { ResultSummary = summary };
+        }
+    }
+
+    private void ApplyQueryFailure(
+        KustoQueryExecution? execution,
+        string summary,
+        Exception? exception,
+        string? documentSnapshot = null)
+    {
+        KustoQueryInfoViewModel information = execution?.QueryInfo ?? QueryInfo;
+        information.FinishWithStatus(exception?.Message ?? "Canceled", DateTimeOffset.Now);
+        KustoQueryErrorHighlight? highlight = exception is not null
+            && string.Equals(execution?.Document.Text ?? QueryText, execution?.DocumentText ?? documentSnapshot, StringComparison.Ordinal)
+                ? KustoQueryErrorLocator.Locate(exception, execution?.Selection, execution?.DocumentText ?? documentSnapshot!)
+                : null;
+        if (execution is null)
+        {
+            ClearQueryResults();
+            QueryErrorText = exception?.Message ?? string.Empty;
+            QueryErrorHighlight = highlight;
+            ResultSummary = summary;
+            return;
+        }
+
+        CommitDocumentOutput(execution.Document, new KustoDocumentOutputState() with
+        {
+            QueryInfo = information,
+            QueryErrorText = exception?.Message ?? string.Empty,
+            QueryErrorHighlight = highlight,
+            ResultSummary = summary,
+        });
     }
 
     private void ApplyResultFormatting()
@@ -4553,7 +5358,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         ApplyRecordingAnnotations();
     }
 
-    private void ApplyResultView()
+    private void ApplyResultView(bool resetPage = true)
     {
         if (suppressResultViewRefresh)
         {
@@ -4581,7 +5386,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         resultViewRows = visibleRows;
-        resultPageIndex = 0;
+        resultPageIndex = resetPage ? 0 : Math.Clamp(resultPageIndex, 0, Math.Max(0, GetResultPageCount() - 1));
         PublishResultPage();
     }
 
@@ -5089,6 +5894,30 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             OpenEditCluster);
     }
 
+    private KustoClusterViewModel CreateLocalhostCluster(IEnumerable<KustoLocalDatabaseInfo> databases)
+    {
+        return new KustoClusterViewModel(
+            databases.Select(CreateLocalDatabaseConnection),
+            RefreshLocalhostClusterAsync,
+            OpenDeleteLocalDatabase,
+            OpenDeleteLocalTable);
+    }
+
+    private void InitializeLocalhostCluster()
+    {
+        if (localWorkspaceService is null)
+        {
+            return;
+        }
+
+        localWorkspaceService.CreateDatabaseAsync("Scratch").GetAwaiter().GetResult();
+        IReadOnlyList<KustoLocalDatabaseInfo> localDatabases = localWorkspaceService
+            .GetDatabasesAsync()
+            .GetAwaiter()
+            .GetResult();
+        Clusters.Add(CreateLocalhostCluster(localDatabases));
+    }
+
     private KustoDocumentViewModel CreateDocumentViewModel(KustoDocument document)
     {
         return new KustoDocumentViewModel(
@@ -5122,7 +5951,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private KustoDatabaseSchema GetActiveDatabaseSchema()
     {
-        string clusterName = activeDatabase?.ClusterUri.Host ?? "local";
+        string clusterName = activeDatabase?.ClusterName ?? "local";
         string databaseName = activeDatabase?.Name ?? "NoDatabase";
         return activeDatabase?.Schema ?? new KustoDatabaseSchema(clusterName, databaseName, []);
     }
@@ -5236,6 +6065,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         StatusText = "Ready";
     }
 
+    private bool CanMarkRecordedResult()
+    {
+        return Recording.IsRecording && activeRecordedExecutionId is not null && resultContextCell is not null;
+    }
+
     private async Task MarkRecordedCellAsync(CancellationToken cancellationToken)
     {
         _ = cancellationToken;
@@ -5283,11 +6117,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
                 : null;
             KustoDatabaseSchema? schema = source is null
                 ? null
-                : ResolveDatabase(source.ClusterUri, source.DatabaseName)?.Schema;
+                : ResolveDatabase(source.Target)?.Schema;
             if (source is not null && schema is null)
             {
                 Recording.ReportChainGenerationUnavailable(
-                    $"Connect to {source.ClusterUri.Host} / {source.DatabaseName} and refresh its schema");
+                    $"Connect to {source.Target.ClusterName} / {source.DatabaseName} and refresh its schema");
                 return;
             }
 
@@ -5301,8 +6135,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
                     GetUniqueDocumentTitle($"{selectedSession.Name} chain"),
                     generated.QueryText,
                     0,
-                    source?.ClusterUri,
-                    source?.DatabaseName);
+                    source?.Target);
                 KustoDocumentViewModel viewModel = CreateDocumentViewModel(document);
                 AddDocument(viewModel);
                 SelectedDocument = viewModel;
@@ -5529,9 +6362,41 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         return name;
     }
 
+    private bool CanConfirmDeleteAutomation()
+    {
+        return automationPendingDeletion is not null && Automations.Contains(automationPendingDeletion);
+    }
+
     private void DeleteAutomation(KustoAutomationViewModel automation)
     {
         ArgumentNullException.ThrowIfNull(automation);
+        if (!Automations.Contains(automation))
+        {
+            return;
+        }
+
+        automationPendingDeletion = automation;
+        OnPropertyChanged(nameof(IsDeleteAutomationOpen));
+        OnPropertyChanged(nameof(DeleteAutomationName));
+        ConfirmDeleteAutomationCommand.NotifyCanExecuteChanged();
+    }
+
+    private void CloseDeleteAutomation()
+    {
+        automationPendingDeletion = null;
+        OnPropertyChanged(nameof(IsDeleteAutomationOpen));
+        OnPropertyChanged(nameof(DeleteAutomationName));
+        ConfirmDeleteAutomationCommand.NotifyCanExecuteChanged();
+    }
+
+    private void ConfirmDeleteAutomation()
+    {
+        KustoAutomationViewModel? automation = automationPendingDeletion;
+        CloseDeleteAutomation();
+        if (automation is null || !Automations.Contains(automation))
+        {
+            return;
+        }
 
         int index = Automations.IndexOf(automation);
         bool wasSelected = ReferenceEquals(SelectedAutomation, automation);
@@ -5892,7 +6757,9 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private void PersistCatalog()
     {
-        IEnumerable<KustoClusterConnection> connections = Clusters.Select(cluster => cluster.CreateConnection());
+        IEnumerable<KustoClusterConnection> connections = Clusters
+            .Where(cluster => cluster.IsRemote)
+            .Select(cluster => cluster.CreateConnection());
         _ = ObservePersistenceTaskAsync(
             SaveConnectionsAsync(new KustoConnectionCatalog(connections)),
             "connections");
@@ -6232,7 +7099,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         if (database is not null)
         {
             activeDatabase = database;
-            SelectedDocument?.SetTarget(database.ClusterUri, database.Name);
+            SelectedDocument?.SetTarget(database.Target);
             ConnectionStatusText = database.IsSchemaLoaded ? "Schema cached" : "Loading schema";
             NotifyActiveDatabaseChanged();
 
@@ -6258,10 +7125,12 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
         try
         {
-            KustoDatabaseSchema schema = await catalogService.GetDatabaseSchemaAsync(
-                database.ClusterUri,
-                database.Name,
-                cancellationToken);
+            KustoDatabaseSchema schema = database.IsLocalhost
+                ? await GetLocalDatabaseSchemaAsync(database.Name, cancellationToken)
+                : await catalogService.GetDatabaseSchemaAsync(
+                    database.ClusterUri,
+                    database.Name,
+                    cancellationToken);
             database.ApplySchema(schema);
             database.ApplyFilter(SchemaFilterText);
             PersistCatalog();
@@ -6279,6 +7148,36 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         finally
         {
             database.EndLoading();
+        }
+    }
+
+    private async Task<KustoDatabaseSchema> GetLocalDatabaseSchemaAsync(
+        string databaseName,
+        CancellationToken cancellationToken)
+    {
+        IKustoLocalWorkspaceService workspace = localWorkspaceService
+            ?? throw new InvalidOperationException("The Localhost workspace is unavailable.");
+        KustoLocalDatabaseInfo database = (await workspace.GetDatabasesAsync(cancellationToken))
+            .First(candidate => string.Equals(candidate.Name, databaseName, StringComparison.Ordinal));
+        return CreateLocalDatabaseConnection(database).Schema!;
+    }
+
+    private async Task RefreshLocalhostClusterAsync(
+        KustoClusterViewModel cluster,
+        CancellationToken cancellationToken)
+    {
+        IKustoLocalWorkspaceService workspace = localWorkspaceService
+            ?? throw new InvalidOperationException("The Localhost workspace is unavailable.");
+        cluster.BeginRefreshing();
+        try
+        {
+            IReadOnlyList<KustoLocalDatabaseInfo> databases = await workspace.GetDatabasesAsync(cancellationToken);
+            cluster.ReplaceLocalDatabases(databases.Select(CreateLocalDatabaseConnection));
+            StatusText = "Refreshed Localhost databases";
+        }
+        finally
+        {
+            cluster.EndRefreshing();
         }
     }
 
@@ -6317,6 +7216,19 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(VisibleTables));
     }
 
+    private sealed record KustoQueryExecution(
+        KustoDocumentViewModel Document,
+        string DocumentText,
+        KustoQuerySelection Selection,
+        KustoDataSourceTarget Target,
+        KustoDatabaseSchema DatabaseSchema,
+        KustoGraphQueryPlan? GraphPlan,
+        KustoVisualization? Visualization,
+        KustoQueryInfoViewModel QueryInfo)
+    {
+        internal string CompletionPrefix { get; set; } = "Query";
+    }
+
     private sealed record KustoDocumentOutputState(
         KustoResultTable? ResultTable,
         Uri? ExecutedClusterUri,
@@ -6333,7 +7245,10 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         string ResultSummary,
         int SelectedOutputTabIndex,
         KustoResultCellViewModel? InspectedResultCell,
-        KustoQueryInfoViewModel QueryInfo)
+        KustoQueryInfoViewModel QueryInfo,
+        KustoQueryResult? PendingResult = null,
+        KustoVisualization? PendingVisualization = null,
+        int ResultPageIndex = 0)
     {
         internal KustoDocumentOutputState()
             : this(

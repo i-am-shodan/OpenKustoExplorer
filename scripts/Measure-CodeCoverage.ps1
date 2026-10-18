@@ -7,8 +7,17 @@ param(
 
     [string] $OutputDirectory = 'artifacts/coverage',
 
+    [string] $ThresholdsPath = 'coverage-thresholds.json',
+
     [ValidateRange(-1, 100)]
     [decimal] $MinimumLineRate = -1,
+
+    [ValidateRange(-1, 100)]
+    [decimal] $MinimumBranchRate = -1,
+
+    [hashtable] $MinimumProjectLineRate = @{},
+
+    [hashtable] $MinimumProjectBranchRate = @{},
 
     [ValidateRange(0, 1000)]
     [int] $TopUncoveredCount = 25,
@@ -36,18 +45,27 @@ if (-not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) {
 
 $testProjects = @(
     'tests/OpenKustoExplorer.Application.Tests/OpenKustoExplorer.Application.Tests.csproj'
+    'tests/OpenKustoExplorer.Architecture.Tests/OpenKustoExplorer.Architecture.Tests.csproj'
     'tests/OpenKustoExplorer.Domain.Tests/OpenKustoExplorer.Domain.Tests.csproj'
     'tests/OpenKustoExplorer.Graph.Tests/OpenKustoExplorer.Graph.Tests.csproj'
     'tests/OpenKustoExplorer.Infrastructure.Tests/OpenKustoExplorer.Infrastructure.Tests.csproj'
+    'tests/OpenKustoExplorer.Local.Tests/OpenKustoExplorer.Local.Tests.csproj'
     'tests/OpenKustoExplorer.Presentation.Tests/OpenKustoExplorer.Presentation.Tests.csproj'
+    'tests/OpenKustoExplorer.Web.Tests/OpenKustoExplorer.Web.Tests.csproj'
 )
 $expectedProjects = @(
     'OpenKustoExplorer.Application'
+    'OpenKustoExplorer.Avalonia'
     'OpenKustoExplorer.Desktop'
     'OpenKustoExplorer.Domain'
     'OpenKustoExplorer.Graph'
     'OpenKustoExplorer.Infrastructure'
+    'OpenKustoExplorer.Kusto'
+    'OpenKustoExplorer.Local'
+    'OpenKustoExplorer.Portable'
     'OpenKustoExplorer.Presentation'
+    'OpenKustoExplorer.Web'
+    'OpenKustoExplorer.Web.Hosting'
 )
 
 Remove-Item -LiteralPath $outputPath -Recurse -Force -ErrorAction SilentlyContinue
@@ -101,7 +119,11 @@ if ($reports.Count -ne $testProjects.Count) {
 return & $coverageScript `
     -ReportPath @($reports.FullName) `
     -RepositoryRoot $repositoryPath `
+    -ThresholdsPath $ThresholdsPath `
     -OutputDirectory $outputPath `
     -TopUncoveredCount $TopUncoveredCount `
     -ExpectedProject $expectedProjects `
-    -MinimumLineRate $MinimumLineRate
+    -MinimumLineRate $MinimumLineRate `
+    -MinimumBranchRate $MinimumBranchRate `
+    -MinimumProjectLineRate $MinimumProjectLineRate `
+    -MinimumProjectBranchRate $MinimumProjectBranchRate

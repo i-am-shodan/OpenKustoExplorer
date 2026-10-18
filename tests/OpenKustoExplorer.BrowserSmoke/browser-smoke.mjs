@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
+import { assertNonBlankScreenshot } from "./browser-validation.mjs";
 
 const baseUrl = process.env.OPEN_KUSTO_EXPLORER_WEB_URL ?? "http://127.0.0.1:5216";
 const artifactDirectory = process.env.OPEN_KUSTO_EXPLORER_SMOKE_ARTIFACTS;
@@ -41,16 +42,46 @@ const waitForHost = async () => {
   throw new Error(`The Web host did not become ready at ${baseUrl}: ${lastFailure}`);
 };
 
-const invokeFixtureAction = async (page, target) => {
+const invokeFixtureAction = async (page, target, timeout = 30000) => {
   try {
     await page.waitForFunction(
       fixtureTarget => globalThis.openKustoExplorerInvokePerformanceFixture(fixtureTarget),
       target,
-      { polling: 100, timeout: 30000 });
+      { polling: 100, timeout });
   } catch (error) {
     throw new Error(
-      `The Browser fixture target '${target}' was not available within 30 seconds.`,
+      `The Browser fixture target '${target}' was not available within ${timeout} milliseconds.`,
       { cause: error });
+  }
+};
+
+const verifyRecordingLifecycle = async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => {
+    if (message.type() === "error") {
+      errors.push(message.text());
+    }
+  });
+
+  try {
+    await page.goto(
+      `${baseUrl}/app/index.html?profile=1&fixture=performance`,
+      { waitUntil: "domcontentloaded" });
+    await page.locator(".startup").waitFor({ state: "detached", timeout: 120000 });
+    await invokeFixtureAction(page, "record-large-result");
+    await invokeFixtureAction(page, "recording-ready", 120000);
+    await invokeFixtureAction(page, "activate-sessions");
+    await page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    });
+    await captureScreenshot(page, "recording-localhost-query-table-1440x1000.png");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
   }
 };
 
@@ -61,8 +92,8 @@ const captureScreenshot = async (page, name) => {
 
   fs.mkdirSync(artifactDirectory, { recursive: true });
   const screenshotPath = path.join(artifactDirectory, name);
-  await page.screenshot({ path: screenshotPath });
-  assert.ok(fs.statSync(screenshotPath).size > 8000, `The screenshot '${name}' appears blank.`);
+  const screenshot = await page.screenshot({ path: screenshotPath });
+  assertNonBlankScreenshot(screenshot, name);
 };
 
 const verifyDashboardTimeRange = async viewport => {
@@ -107,6 +138,46 @@ const verifyDashboardTimeRange = async viewport => {
     await invokeFixtureAction(page, "open-custom-time-range");
     await invokeFixtureAction(page, "custom-time-range-start-date");
     await captureScreenshot(page, `dashboard-custom-${viewport.width}x${viewport.height}.png`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+};
+
+const verifyExplorerResizeAndRunMenu = async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => {
+    if (message.type() === "error") {
+      errors.push(message.text());
+    }
+  });
+
+  try {
+    await page.goto(
+      `${baseUrl}/app/index.html?profile=1&fixture=performance`,
+      { waitUntil: "domcontentloaded" });
+    await page.locator(".startup").waitFor({ state: "detached", timeout: 120000 });
+    await page.waitForFunction(
+      () => typeof globalThis.openKustoExplorerGetExplorerPaneWidth === "function",
+      null,
+      { timeout: 30000 });
+    const canvas = page.locator("#out canvas").first();
+    const bounds = await canvas.boundingBox();
+    assert.ok(bounds, "The Avalonia canvas has no bounds.");
+    const initialWidth = await page.evaluate(() => globalThis.openKustoExplorerGetExplorerPaneWidth());
+    await page.mouse.move(bounds.x + 48 + initialWidth - 2, bounds.y + 420);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + 48 + initialWidth + 120, bounds.y + 420, { steps: 8 });
+    await page.mouse.up();
+    const resizedWidth = await page.evaluate(() => globalThis.openKustoExplorerGetExplorerPaneWidth());
+    assert.ok(resizedWidth >= initialWidth + 80, "Dragging did not widen Explorer.");
+
+    await invokeFixtureAction(page, "run-options");
+    await page.keyboard.press("Enter");
+    await captureScreenshot(page, "run-menu-explorer-resized-1440x1000.png");
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
@@ -182,7 +253,14 @@ try {
 
   await waitForHost();
   await page.goto(`${baseUrl}/app/index.html`, { waitUntil: "domcontentloaded" });
-  await page.locator(".startup").waitFor({ state: "detached", timeout: 120000 });
+  try {
+    await page.locator(".startup").waitFor({ state: "detached", timeout: 120000 });
+  } catch (error) {
+    const startupText = await page.locator(".startup").innerText().catch(() => "Startup screen unavailable");
+    throw new Error(
+      `Browser startup failed: ${startupText}\nBrowser errors: ${JSON.stringify(errors)}`,
+      { cause: error });
+  }
   const canvas = page.locator("#out canvas").first();
   await canvas.waitFor({ state: "visible", timeout: 30000 });
   const bounds = await canvas.boundingBox();
@@ -235,6 +313,9 @@ try {
     const partition = `ci-smoke-${crypto.randomUUID()}`;
     const original = "{\"version\":1,\"clusters\":[]}";
     await globalThis.openKustoExplorerStorageWrite(partition, "connections", original);
+    await globalThis.openKustoExplorerStorageWrite(partition, "recorded-sessions", "{\"version\":1}");
+    await globalThis.openKustoExplorerStorageDelete(partition, "recorded-sessions");
+    const deletedRecording = await globalThis.openKustoExplorerStorageRead(partition, "recorded-sessions");
     const backup = await globalThis.openKustoExplorerStorageCreateBackup(partition);
     await globalThis.openKustoExplorerStorageClear(partition);
     const cleared = await globalThis.openKustoExplorerStorageRead(partition, "connections");
@@ -251,16 +332,19 @@ try {
     toast?.querySelector("button")?.click();
     const toastDismissed = !toast?.isConnected;
     await globalThis.openKustoExplorerStorageClear(partition);
-    return { cleared, restored, toastDismissed, toastText };
+    return { cleared, deletedRecording, restored, toastDismissed, toastText };
   });
 
   assert.equal(storageResult.cleared, "");
+  assert.equal(storageResult.deletedRecording, "");
   assert.equal(storageResult.restored, "{\"version\":1,\"clusters\":[]}");
   assert.match(storageResult.toastText, /Browser smoke/);
   assert.equal(storageResult.toastDismissed, true);
   assert.deepEqual(errors, []);
   await verifyProfileGuidance({ width: 390, height: 844 });
   if (!importOnly) {
+    await verifyExplorerResizeAndRunMenu();
+    await verifyRecordingLifecycle();
     await verifyDashboardTimeRange({ width: 1440, height: 1000 });
     await verifyDashboardTimeRange({ width: 390, height: 844 });
   }

@@ -2,14 +2,27 @@
   "name": "open-kusto-explorer-browser-smoke",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
+  },
   "scripts": {
+    "lint": "cd ../.. && node tests/OpenKustoExplorer.BrowserSmoke/node_modules/eslint/bin/eslint.js --config tests/OpenKustoExplorer.BrowserSmoke/eslint.config.mjs src tests/OpenKustoExplorer.BrowserSmoke",
+    "duplication": "jscpd --no-tips --fail-on-empty --config ../../.jscpd.json --output ../../artifacts/static-analysis/duplication ../..",
     "large-editor": "node browser-large-editor.mjs",
     "performance": "node browser-performance.mjs",
     "power-user": "node browser-power-user.mjs",
     "responsiveness": "node browser-responsiveness.mjs",
-    "test": "node browser-smoke.mjs && node browser-large-editor.mjs && node browser-responsiveness.mjs"
+    "test:helpers": "node --test browser-validation.test.mjs",
+    "visual": "node browser-visual.mjs",
+    "test": "npm run test:helpers && node browser-smoke.mjs && node browser-large-editor.mjs && node browser-responsiveness.mjs"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.12.0",
+    "globals": "17.13.0",
+    "jscpd": "5.4.1",
+    "pixelmatch": "8.0.0",
+    "pngjs": "7.0.0",
     "playwright": "1.55.1"
   }
 }

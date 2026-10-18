@@ -119,8 +119,8 @@ public sealed class KustoCopilotSharedDataBuilderTests
     [Fact]
     public async Task RecordedSessionConsentCreatesBoundedLocalSnapshot()
     {
-        using JsonKustoRecordedSessionStore sessionStore = await JsonKustoRecordedSessionStore.CreateAsync(
-            new MemoryRecordedSessionSnapshotStore());
+        using KustoRecordedSessionMetadataStore sessionStore = await KustoRecordedSessionMetadataStore.CreateAsync(
+            new MemoryRecordedSessionMetadataPersistence());
         DateTimeOffset startedAtUtc = new(2026, 9, 14, 13, 0, 0, TimeSpan.Zero);
         KustoRecordingPeriod period = await sessionStore.CreateSessionAsync("Browser investigation", startedAtUtc);
         Guid executionId = await sessionStore.BeginExecutionAsync(new KustoRecordedExecutionStart(
@@ -248,7 +248,7 @@ public sealed class KustoCopilotSharedDataBuilderTests
         }
     }
 
-    private sealed class MemoryRecordedSessionSnapshotStore : IKustoRecordedSessionSnapshotStore
+    private sealed class MemoryRecordedSessionMetadataPersistence : IKustoRecordedSessionMetadataPersistence
     {
         private string? json;
 
@@ -258,10 +258,10 @@ public sealed class KustoCopilotSharedDataBuilderTests
             return Task.FromResult(json);
         }
 
-        public Task SaveAsync(string snapshotJson, CancellationToken cancellationToken = default)
+        public Task SaveAsync(string metadataJson, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            json = snapshotJson;
+            json = metadataJson;
             return Task.CompletedTask;
         }
     }

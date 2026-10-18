@@ -1,3 +1,4 @@
+using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Sessions;
 
 namespace OpenKustoExplorer.Portable.Sessions;
@@ -20,8 +21,7 @@ public sealed class KustoRecordedRelationPlanner : IKustoRecordedRelationPlanner
         Dictionary<Guid, KustoRecordedExecution> executions = session.Executions.ToDictionary(
             execution => execution.Id);
         List<KustoRelationalChainStep> steps = [];
-        Uri? clusterUri = null;
-        string? databaseName = null;
+        KustoDataSourceTarget? target = null;
 
         foreach (KustoPivotEvidence pivot in chain.Pivots)
         {
@@ -33,9 +33,8 @@ public sealed class KustoRecordedRelationPlanner : IKustoRecordedRelationPlanner
                 return null;
             }
 
-            clusterUri ??= execution.ClusterUri;
-            databaseName ??= execution.DatabaseName;
-            if (!TargetsMatch(clusterUri, databaseName, execution))
+            target ??= execution.Target;
+            if (!execution.Target.Equals(target))
             {
                 return null;
             }
@@ -62,21 +61,8 @@ public sealed class KustoRecordedRelationPlanner : IKustoRecordedRelationPlanner
 
         return new KustoRelationalChainPlan(
             session.Summary.Id,
-            clusterUri!,
-            databaseName!,
+            target!,
             steps);
-    }
-
-    private static bool TargetsMatch(
-        Uri clusterUri,
-        string databaseName,
-        KustoRecordedExecution execution)
-    {
-        return string.Equals(
-                clusterUri.GetLeftPart(UriPartial.Authority),
-                execution.ClusterUri.GetLeftPart(UriPartial.Authority),
-                StringComparison.OrdinalIgnoreCase)
-            && string.Equals(databaseName, execution.DatabaseName, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool AreEquivalent(KustoRelationalChainStep left, KustoRelationalChainStep right)

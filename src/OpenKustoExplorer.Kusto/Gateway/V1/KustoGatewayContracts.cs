@@ -3,7 +3,7 @@ namespace OpenKustoExplorer.Kusto.Gateway.V1;
 /// <summary>
 /// Contains the version-one Kusto gateway wire contracts.
 /// </summary>
-public static class KustoGatewayContracts
+public static partial class KustoGatewayContracts
 {
     /// <summary>
     /// Identifies one frame in a streaming graph export response.
@@ -146,6 +146,11 @@ public static class KustoGatewayContracts
         public Guid OperationId { get; init; }
 
         /// <summary>
+        /// Gets or initializes typed query parameter values.
+        /// </summary>
+        public KustoGatewayQueryParameter[] Parameters { get; init; } = [];
+
+        /// <summary>
         /// Gets or initializes the query text.
         /// </summary>
         public string QueryText { get; init; } = string.Empty;
@@ -154,6 +159,105 @@ public static class KustoGatewayContracts
         /// Gets or initializes the wire-protocol version.
         /// </summary>
         public int Version { get; init; }
+    }
+
+    /// <summary>
+    /// Supplies one declared query parameter on the gateway wire.
+    /// </summary>
+    public sealed class KustoGatewayQueryParameter
+    {
+        /// <summary>
+        /// Gets or initializes the parameter name.
+        /// </summary>
+        public string Name { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Gets or initializes the declared scalar type.
+        /// </summary>
+        public string TypeName { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Gets or initializes the Kusto literal value.
+        /// </summary>
+        public string Value { get; init; } = string.Empty;
+    }
+
+    /// <summary>
+    /// Requests one bounded typed sharded query through the version-one gateway.
+    /// </summary>
+    public sealed class KustoGatewayShardedQueryRequest
+    {
+        /// <summary>Gets or initializes the target cluster URI.</summary>
+        public string ClusterUri { get; init; } = string.Empty;
+
+        /// <summary>Gets or initializes the target database name.</summary>
+        public string DatabaseName { get; init; } = string.Empty;
+
+        /// <summary>Gets or initializes the optional Localhost destination database.</summary>
+        public string? DestinationDatabaseName { get; init; }
+
+        /// <summary>Gets or initializes the optional Localhost destination table.</summary>
+        public string? DestinationTableName { get; init; }
+
+        /// <summary>Gets or initializes the maximum simultaneous ADX requests.</summary>
+        public int MaximumConcurrency { get; init; }
+
+        /// <summary>Gets or initializes the maximum transient retries per shard.</summary>
+        public int MaximumRetryCount { get; init; }
+
+        /// <summary>Gets or initializes the operation identifier used for cancellation.</summary>
+        public Guid OperationId { get; init; }
+
+        /// <summary>Gets or initializes fixed typed query parameters.</summary>
+        public KustoGatewayQueryParameter[] Parameters { get; init; } = [];
+
+        /// <summary>Gets or initializes the query text.</summary>
+        public string QueryText { get; init; } = string.Empty;
+
+        /// <summary>Gets or initializes the optional half-open time dimension.</summary>
+        public KustoGatewayTimeShardDimension? TimeDimension { get; init; }
+
+        /// <summary>Gets or initializes typed value-list dimensions.</summary>
+        public KustoGatewayValueShardDimension[] ValueDimensions { get; init; } = [];
+
+        /// <summary>Gets or initializes the wire-protocol version.</summary>
+        public int Version { get; init; }
+    }
+
+    /// <summary>
+    /// Describes one half-open UTC time dimension on the gateway wire.
+    /// </summary>
+    public sealed class KustoGatewayTimeShardDimension
+    {
+        /// <summary>Gets or initializes the exclusive end UTC ticks.</summary>
+        public long EndUtcTicks { get; init; }
+
+        /// <summary>Gets or initializes the exclusive-end parameter name.</summary>
+        public string EndParameterName { get; init; } = string.Empty;
+
+        /// <summary>Gets or initializes the shard interval ticks.</summary>
+        public long IntervalTicks { get; init; }
+
+        /// <summary>Gets or initializes the inclusive start UTC ticks.</summary>
+        public long StartUtcTicks { get; init; }
+
+        /// <summary>Gets or initializes the inclusive-start parameter name.</summary>
+        public string StartParameterName { get; init; } = string.Empty;
+    }
+
+    /// <summary>
+    /// Describes one typed value-list dimension on the gateway wire.
+    /// </summary>
+    public sealed class KustoGatewayValueShardDimension
+    {
+        /// <summary>Gets or initializes the declared parameter name.</summary>
+        public string ParameterName { get; init; } = string.Empty;
+
+        /// <summary>Gets or initializes the declared scalar type.</summary>
+        public string TypeName { get; init; } = string.Empty;
+
+        /// <summary>Gets or initializes deterministic Kusto literal values.</summary>
+        public string[] Values { get; init; } = [];
     }
 
     /// <summary>
@@ -614,6 +718,150 @@ public static class KustoGatewayContracts
         /// Gets or initializes the parameter declaration.
         /// </summary>
         public string Parameters { get; init; } = string.Empty;
+    }
+
+    /// <summary>
+    /// Requests creation of one database in the authenticated user's Localhost workspace.
+    /// </summary>
+    public sealed class KustoGatewayLocalDatabaseRequest
+    {
+        /// <summary>
+        /// Gets or initializes the case-sensitive database name.
+        /// </summary>
+        public string DatabaseName { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Gets or initializes the unique operation identifier.
+        /// </summary>
+        public Guid OperationId { get; init; }
+
+        /// <summary>
+        /// Gets or initializes the wire-protocol version.
+        /// </summary>
+        public int Version { get; init; }
+    }
+
+    /// <summary>
+    /// Requests one KQL query against the authenticated user's Localhost workspace.
+    /// </summary>
+    public sealed class KustoGatewayLocalQueryRequest
+    {
+        /// <summary>
+        /// Gets or initializes the case-sensitive database name.
+        /// </summary>
+        public string DatabaseName { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Gets or initializes the unique operation identifier.
+        /// </summary>
+        public Guid OperationId { get; init; }
+
+        /// <summary>
+        /// Gets or initializes the KQL query text.
+        /// </summary>
+        public string QueryText { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Gets or initializes the wire-protocol version.
+        /// </summary>
+        public int Version { get; init; }
+    }
+
+    /// <summary>
+    /// Requests deletion of one table in the authenticated user's Localhost workspace.
+    /// </summary>
+    public sealed class KustoGatewayLocalTableRequest
+    {
+        /// <summary>Gets or initializes the case-sensitive database name.</summary>
+        public string DatabaseName { get; init; } = string.Empty;
+
+        /// <summary>Gets or initializes the unique operation identifier.</summary>
+        public Guid OperationId { get; init; }
+
+        /// <summary>Gets or initializes the case-sensitive table name.</summary>
+        public string TableName { get; init; } = string.Empty;
+
+        /// <summary>Gets or initializes the wire-protocol version.</summary>
+        public int Version { get; init; }
+    }
+
+    /// <summary>
+    /// Returns the authenticated user's durable Localhost catalog.
+    /// </summary>
+    public sealed class KustoGatewayLocalCatalogResponse
+    {
+        /// <summary>
+        /// Gets or initializes durable databases.
+        /// </summary>
+        public KustoGatewayLocalDatabase[] Databases { get; init; } = [];
+
+        /// <summary>
+        /// Gets or initializes the wire-protocol version.
+        /// </summary>
+        public int Version { get; init; }
+    }
+
+    /// <summary>
+    /// Describes one durable Localhost database on the wire.
+    /// </summary>
+    public sealed class KustoGatewayLocalDatabase
+    {
+        /// <summary>
+        /// Gets or initializes the UTC creation timestamp ticks.
+        /// </summary>
+        public long CreatedAtUtcTicks { get; init; }
+
+        /// <summary>
+        /// Gets or initializes the case-sensitive database name.
+        /// </summary>
+        public string Name { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Gets or initializes durable tables.
+        /// </summary>
+        public KustoGatewayLocalTable[] Tables { get; init; } = [];
+    }
+
+    /// <summary>
+    /// Describes one durable Localhost table on the wire.
+    /// </summary>
+    public sealed class KustoGatewayLocalTable
+    {
+        /// <summary>
+        /// Gets or initializes columns in schema order.
+        /// </summary>
+        public KustoGatewayResultColumn[] Columns { get; init; } = [];
+
+        /// <summary>
+        /// Gets or initializes the UTC last-modified timestamp ticks.
+        /// </summary>
+        public long LastModifiedAtUtcTicks { get; init; }
+
+        /// <summary>
+        /// Gets or initializes the case-sensitive table name.
+        /// </summary>
+        public string Name { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Gets or initializes the durable row count.
+        /// </summary>
+        public int RowCount { get; init; }
+    }
+
+    /// <summary>
+    /// Returns one imported Localhost table descriptor.
+    /// </summary>
+    public sealed class KustoGatewayLocalImportResponse
+    {
+        /// <summary>
+        /// Gets or initializes the imported table metadata.
+        /// </summary>
+        public KustoGatewayLocalTable? Table { get; init; }
+
+        /// <summary>
+        /// Gets or initializes the wire-protocol version.
+        /// </summary>
+        public int Version { get; init; }
     }
 
     /// <summary>

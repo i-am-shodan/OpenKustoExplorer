@@ -29,6 +29,13 @@ public static partial class BrowserPerformanceExports
     }
 
     /// <summary>
+    /// Gets the current Explorer pane width from the active performance fixture.
+    /// </summary>
+    /// <returns>The pane width, or zero before fixture initialization.</returns>
+    [JSExport]
+    public static double GetExplorerPaneWidth() => workbench?.ExplorerPaneWidth ?? 0;
+
+    /// <summary>
     /// Prepares fixture data or focuses one real Avalonia interaction target.
     /// </summary>
     /// <param name="action">The constrained fixture action name.</param>
@@ -79,6 +86,11 @@ public static partial class BrowserPerformanceExports
             return currentWorkbench.StartPerformanceRecordedQuery(
                 BrowserPerformanceFixture.LargeResultQueryText,
                 BrowserPerformanceFixture.ResultRowCount);
+        }
+
+        if (string.Equals(action, "recording-ready", StringComparison.Ordinal))
+        {
+            return currentWorkbench.IsPerformanceRecordingReady();
         }
 
         if (string.Equals(action, "large-result-query", StringComparison.Ordinal))

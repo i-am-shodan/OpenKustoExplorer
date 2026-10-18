@@ -1,3 +1,6 @@
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
 using OpenKustoExplorer.Application.Language;
 using OpenKustoExplorer.Desktop.Editor;
@@ -9,6 +12,56 @@ namespace OpenKustoExplorer.Presentation.Tests.Desktop;
 /// </summary>
 public sealed class KustoCompletionDataTests
 {
+    /// <summary>
+    /// Verifies opening completion for a two-character prefix immediately selects the top filtered item.
+    /// </summary>
+    [Fact]
+    public void InitialCompletionSelectsFirstFilteredItem()
+    {
+        CompletionList completionList = new()
+        {
+            Template = new FuncControlTemplate<CompletionList>((_, nameScope) =>
+            {
+                CompletionListBox listBox = new();
+                nameScope.Register("PART_ListBox", listBox);
+                return listBox;
+            }),
+        };
+        completionList.ApplyTemplate();
+        KustoCompletionData first = new(new KustoCompletion(
+            "Table",
+            "StormEvents",
+            "StormEvents",
+            string.Empty));
+        completionList.CompletionData.Add(first);
+        completionList.CompletionData.Add(new KustoCompletionData(new KustoCompletion(
+            "Column",
+            "State",
+            "State",
+            string.Empty)));
+
+        KustoEditorController.SelectInitialCompletion(
+            completionList,
+            new TextDocument("St"),
+            caretOffset: 2,
+            editStart: 0);
+
+        Assert.Same(first, completionList.SelectedItem);
+        Assert.Equal(0, completionList.ListBox.SelectedIndex);
+
+        int insertionRequestCount = 0;
+        completionList.InsertionRequested += (_, _) => insertionRequestCount++;
+        KeyEventArgs enter = new()
+        {
+            Key = Key.Enter,
+            RoutedEvent = InputElement.KeyDownEvent,
+        };
+        completionList.HandleKey(enter);
+
+        Assert.True(enter.Handled);
+        Assert.Equal(1, insertionRequestCount);
+    }
+
     /// <summary>
     /// Verifies SDK match text remains the filter key when display content is richer.
     /// </summary>

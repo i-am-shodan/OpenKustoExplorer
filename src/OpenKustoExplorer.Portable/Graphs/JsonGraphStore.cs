@@ -513,7 +513,7 @@ public sealed class JsonGraphStore : IGraphStore, IGraphQueryService, IDisposabl
         int maximumRelationshipCount,
         CancellationToken cancellationToken = default)
     {
-        ValidatePositiveViewportLimits(maximumEntityCount, maximumRelationshipCount);
+        ValidateViewportLimits(maximumEntityCount, maximumRelationshipCount);
         return ExecuteReadAsync(
             document =>
             {

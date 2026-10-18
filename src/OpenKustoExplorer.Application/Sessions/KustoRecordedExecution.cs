@@ -1,3 +1,4 @@
+using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Execution;
 
 namespace OpenKustoExplorer.Application.Sessions;
@@ -43,6 +44,59 @@ public sealed class KustoRecordedExecution
         KustoQueryResult? result,
         KustoRecordedRelationDescriptor? relation,
         string? displayName = null)
+        : this(
+            id,
+            sessionId,
+            periodId,
+            sequence,
+            documentId,
+            documentTitle,
+            KustoDataSourceTarget.CreateAdx(clusterUri, databaseName),
+            queryText,
+            startedAtUtc,
+            completedAtUtc,
+            status,
+            errorMessage,
+            result,
+            relation,
+            displayName)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="KustoRecordedExecution"/> class for any provider target.
+    /// </summary>
+    /// <param name="id">The execution identifier.</param>
+    /// <param name="sessionId">The session identifier.</param>
+    /// <param name="periodId">The recording-period identifier.</param>
+    /// <param name="sequence">The monotonically increasing session sequence.</param>
+    /// <param name="documentId">The source document identifier.</param>
+    /// <param name="documentTitle">The source document title.</param>
+    /// <param name="target">The executed ADX or Localhost target.</param>
+    /// <param name="queryText">The executed KQL text.</param>
+    /// <param name="startedAtUtc">The UTC start time.</param>
+    /// <param name="completedAtUtc">The optional UTC completion time.</param>
+    /// <param name="status">The execution status.</param>
+    /// <param name="errorMessage">The optional failure message.</param>
+    /// <param name="result">The optional retained result.</param>
+    /// <param name="relation">The optional conservative relation descriptor.</param>
+    /// <param name="displayName">The optional user-assigned display name.</param>
+    public KustoRecordedExecution(
+        Guid id,
+        Guid sessionId,
+        Guid periodId,
+        long sequence,
+        Guid documentId,
+        string documentTitle,
+        KustoDataSourceTarget target,
+        string queryText,
+        DateTimeOffset startedAtUtc,
+        DateTimeOffset? completedAtUtc,
+        KustoRecordedExecutionStatus status,
+        string? errorMessage,
+        KustoQueryResult? result,
+        KustoRecordedRelationDescriptor? relation,
+        string? displayName = null)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(sessionId, Guid.Empty);
@@ -50,8 +104,7 @@ public sealed class KustoRecordedExecution
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sequence);
         ArgumentOutOfRangeException.ThrowIfEqual(documentId, Guid.Empty);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentTitle);
-        ArgumentNullException.ThrowIfNull(clusterUri);
-        ArgumentException.ThrowIfNullOrWhiteSpace(databaseName);
+        ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrWhiteSpace(queryText);
         if (!Enum.IsDefined(status))
         {
@@ -64,8 +117,7 @@ public sealed class KustoRecordedExecution
         Sequence = sequence;
         DocumentId = documentId;
         DocumentTitle = documentTitle.Trim();
-        ClusterUri = clusterUri;
-        DatabaseName = databaseName.Trim();
+        Target = target;
         QueryText = queryText;
         StartedAtUtc = startedAtUtc.ToUniversalTime();
         CompletedAtUtc = completedAtUtc?.ToUniversalTime();
@@ -94,11 +146,14 @@ public sealed class KustoRecordedExecution
     /// <summary>Gets the source document title.</summary>
     public string DocumentTitle { get; }
 
-    /// <summary>Gets the target cluster.</summary>
-    public Uri ClusterUri { get; }
+    /// <summary>Gets the executed ADX or Localhost target.</summary>
+    public KustoDataSourceTarget Target { get; }
+
+    /// <summary>Gets the target ADX cluster, or <see langword="null"/> for Localhost.</summary>
+    public Uri? ClusterUri => Target.ClusterUri;
 
     /// <summary>Gets the target database.</summary>
-    public string DatabaseName { get; }
+    public string DatabaseName => Target.DatabaseName;
 
     /// <summary>Gets the executed KQL text.</summary>
     public string QueryText { get; }

@@ -25,11 +25,13 @@
     <Compile Remove="Authentication\LocalDevelopmentWebSignOutService.cs" />
     <Compile Remove="Kusto\IHostAddressResolver.cs" />
     <Compile Remove="Kusto\KustoGatewayEndpoints.cs" />
+    <Compile Remove="Kusto\KustoRecordingGatewayEndpoints.cs" />
     <Compile Remove="Kusto\KustoOperationRegistry.cs" />
     <Compile Remove="Kusto\LocalDevelopmentKustoAccessTokenProvider.cs" />
     <Compile Remove="Kusto\PublicAdxEndpointPolicy.cs" />
     <Compile Remove="Kusto\SystemHostAddressResolver.cs" />
     <Compile Remove="Kusto\WebKustoAccessTokenProvider.cs" />
+    <Compile Remove="Kusto\WebLocalhostWorkspaceRegistry.cs" />
   </ItemGroup>
 
   <PropertyGroup>

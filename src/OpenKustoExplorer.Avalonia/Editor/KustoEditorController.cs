@@ -150,6 +150,34 @@ internal sealed class KustoEditorController : IDisposable
     }
 
     /// <summary>
+    /// Filters a newly opened completion list for the current prefix and ensures one item is selected.
+    /// </summary>
+    /// <param name="completionList">The newly populated AvaloniaEdit completion list.</param>
+    /// <param name="document">The active editor document.</param>
+    /// <param name="caretOffset">The current caret offset.</param>
+    /// <param name="editStart">The beginning of the completion replacement span.</param>
+    internal static void SelectInitialCompletion(
+        CompletionList completionList,
+        TextDocument document,
+        int caretOffset,
+        int editStart)
+    {
+        ArgumentNullException.ThrowIfNull(completionList);
+        ArgumentNullException.ThrowIfNull(document);
+        int boundedCaretOffset = Math.Clamp(caretOffset, 0, document.TextLength);
+        int boundedEditStart = Math.Clamp(editStart, 0, boundedCaretOffset);
+        string prefix = document.GetText(
+            boundedEditStart,
+            boundedCaretOffset - boundedEditStart);
+        completionList.SelectItem(prefix);
+        if (completionList.SelectedItem is null
+            && completionList.ListBox is { ItemCount: > 0 } listBox)
+        {
+            listBox.SelectedIndex = 0;
+        }
+    }
+
+    /// <summary>
     /// Copies the active selection as plain text and syntax-colored HTML.
     /// </summary>
     /// <returns>A task that completes after the clipboard is updated.</returns>
@@ -1059,6 +1087,11 @@ internal sealed class KustoEditorController : IDisposable
             newCompletionWindow.Closed += OnCompletionWindowClosed;
             completionWindow = newCompletionWindow;
             newCompletionWindow.Show();
+            SelectInitialCompletion(
+                newCompletionWindow.CompletionList,
+                editor.Document,
+                editor.TextArea.Caret.Offset,
+                analysis.CompletionEditStart);
         }
     }
 

@@ -1,6 +1,7 @@
 using OpenKustoExplorer.Application.Assistance;
 using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Execution;
+using OpenKustoExplorer.Application.Local;
 using OpenKustoExplorer.Domain.Schema;
 using static OpenKustoExplorer.Kusto.Gateway.V1.KustoGatewayContracts;
 
@@ -9,7 +10,7 @@ namespace OpenKustoExplorer.Kusto.Gateway.V1;
 /// <summary>
 /// Maps version-one gateway contracts to host-independent application models.
 /// </summary>
-public static class KustoGatewayMapper
+public static partial class KustoGatewayMapper
 {
     /// <summary>
     /// Creates a bounded gateway request for one Copilot operation.
@@ -139,6 +140,12 @@ public static class KustoGatewayMapper
             ClusterUri = request.ClusterUri.AbsoluteUri,
             DatabaseName = request.DatabaseName,
             OperationId = operationId,
+            Parameters = request.Parameters.Select(parameter => new KustoGatewayQueryParameter
+            {
+                Name = parameter.Name,
+                TypeName = parameter.TypeName,
+                Value = parameter.Value,
+            }).ToArray(),
             QueryText = request.QueryText,
             Version = KustoGatewayRoutes.Version,
         };
@@ -203,7 +210,95 @@ public static class KustoGatewayMapper
         return new KustoQueryRequest(
             ParseClusterUri(request.ClusterUri),
             request.DatabaseName,
-            request.QueryText);
+            request.QueryText,
+            request.Parameters.Select(parameter => new KustoQueryParameter(
+                parameter.Name,
+                parameter.TypeName,
+                parameter.Value)));
+    }
+
+    /// <summary>
+    /// Creates a gateway request for one bounded sharded query.
+    /// </summary>
+    /// <param name="operationId">The unique operation identifier.</param>
+    /// <param name="request">The validated sharded query request.</param>
+    /// <returns>The gateway sharded query request.</returns>
+    public static KustoGatewayShardedQueryRequest ToGatewayShardedQueryRequest(
+        Guid operationId,
+        KustoShardedQueryRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        EnsureOperationId(operationId);
+        KustoTimeShardDimension? time = request.TimeDimension;
+        return new KustoGatewayShardedQueryRequest
+        {
+            ClusterUri = request.Query.ClusterUri.AbsoluteUri,
+            DatabaseName = request.Query.DatabaseName,
+            DestinationDatabaseName = request.DestinationDatabaseName,
+            DestinationTableName = request.DestinationTableName,
+            MaximumConcurrency = request.MaximumConcurrency,
+            MaximumRetryCount = request.MaximumRetryCount,
+            OperationId = operationId,
+            Parameters = request.Query.Parameters.Select(ToGatewayQueryParameter).ToArray(),
+            QueryText = request.Query.QueryText,
+            TimeDimension = time is null
+                ? null
+                : new KustoGatewayTimeShardDimension
+                {
+                    EndParameterName = time.EndParameterName,
+                    EndUtcTicks = time.EndUtc.UtcTicks,
+                    IntervalTicks = time.Interval.Ticks,
+                    StartParameterName = time.StartParameterName,
+                    StartUtcTicks = time.StartUtc.UtcTicks,
+                },
+            ValueDimensions = request.ValueDimensions.Select(dimension => new KustoGatewayValueShardDimension
+            {
+                ParameterName = dimension.ParameterName,
+                TypeName = dimension.TypeName,
+                Values = dimension.Values.ToArray(),
+            }).ToArray(),
+            Version = KustoGatewayRoutes.Version,
+        };
+    }
+
+    /// <summary>
+    /// Validates and maps one gateway sharded query request.
+    /// </summary>
+    /// <param name="request">The gateway sharded query request.</param>
+    /// <returns>The validated application request.</returns>
+    public static KustoShardedQueryRequest ToDomainShardedQueryRequest(
+        KustoGatewayShardedQueryRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        EnsureVersion(request.Version);
+        EnsureOperationId(request.OperationId);
+        EnsureRequiredText(request.DatabaseName, 512, "Sharded query database name");
+        EnsureRequiredText(request.QueryText, 262_144, "Sharded query text");
+        KustoQueryRequest query = new(
+            ParseClusterUri(request.ClusterUri),
+            request.DatabaseName,
+            request.QueryText,
+            request.Parameters.Select(ToDomainQueryParameter));
+        KustoGatewayTimeShardDimension? time = request.TimeDimension;
+        KustoTimeShardDimension? timeDimension = time is null
+            ? null
+            : new KustoTimeShardDimension(
+                time.StartParameterName,
+                time.EndParameterName,
+                new DateTimeOffset(time.StartUtcTicks, TimeSpan.Zero),
+                new DateTimeOffset(time.EndUtcTicks, TimeSpan.Zero),
+                new TimeSpan(time.IntervalTicks));
+        return new KustoShardedQueryRequest(
+            query,
+            timeDimension,
+            request.ValueDimensions.Select(dimension => new KustoShardDimension(
+                dimension.ParameterName,
+                dimension.TypeName,
+                dimension.Values)),
+            request.MaximumConcurrency,
+            request.MaximumRetryCount,
+            request.DestinationDatabaseName,
+            request.DestinationTableName);
     }
 
     /// <summary>
@@ -285,6 +380,182 @@ public static class KustoGatewayMapper
             new TimeSpan(response.DurationTicks),
             visualization,
             completeness);
+    }
+
+    /// <summary>
+    /// Creates a gateway request for one Localhost query.
+    /// </summary>
+    /// <param name="operationId">The unique operation identifier.</param>
+    /// <param name="request">The local query request.</param>
+    /// <returns>The gateway query request.</returns>
+    public static KustoGatewayLocalQueryRequest ToGatewayLocalQueryRequest(
+        Guid operationId,
+        KustoLocalQueryRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        EnsureOperationId(operationId);
+        return new KustoGatewayLocalQueryRequest
+        {
+            DatabaseName = request.DatabaseName,
+            OperationId = operationId,
+            QueryText = request.QueryText,
+            Version = KustoGatewayRoutes.Version,
+        };
+    }
+
+    /// <summary>
+    /// Validates and maps one Localhost query request.
+    /// </summary>
+    /// <param name="request">The gateway query request.</param>
+    /// <returns>The validated local query request.</returns>
+    public static KustoLocalQueryRequest ToDomainLocalQueryRequest(KustoGatewayLocalQueryRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        EnsureVersion(request.Version);
+        EnsureOperationId(request.OperationId);
+        EnsureRequiredText(request.DatabaseName, 512, "Localhost database name");
+        EnsureRequiredText(request.QueryText, 262_144, "Localhost query text");
+        return new KustoLocalQueryRequest(request.DatabaseName, request.QueryText);
+    }
+
+    /// <summary>
+    /// Creates a gateway request for one Localhost table deletion.
+    /// </summary>
+    /// <param name="operationId">The unique operation identifier.</param>
+    /// <param name="databaseName">The case-sensitive database name.</param>
+    /// <param name="tableName">The case-sensitive table name.</param>
+    /// <returns>The gateway table request.</returns>
+    public static KustoGatewayLocalTableRequest ToGatewayLocalTableRequest(
+        Guid operationId,
+        string databaseName,
+        string tableName)
+    {
+        EnsureOperationId(operationId);
+        EnsureRequiredText(databaseName, 512, "Localhost database name");
+        EnsureRequiredText(tableName, 512, "Localhost table name");
+        return new KustoGatewayLocalTableRequest
+        {
+            DatabaseName = databaseName,
+            OperationId = operationId,
+            TableName = tableName,
+            Version = KustoGatewayRoutes.Version,
+        };
+    }
+
+    /// <summary>
+    /// Validates and extracts one Localhost table target.
+    /// </summary>
+    /// <param name="request">The gateway table request.</param>
+    /// <returns>The database and table names.</returns>
+    public static (string DatabaseName, string TableName) ToDomainLocalTableTarget(
+        KustoGatewayLocalTableRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        EnsureVersion(request.Version);
+        EnsureOperationId(request.OperationId);
+        EnsureRequiredText(request.DatabaseName, 512, "Localhost database name");
+        EnsureRequiredText(request.TableName, 512, "Localhost table name");
+        return (request.DatabaseName, request.TableName);
+    }
+
+    /// <summary>
+    /// Creates a gateway request for one Localhost database.
+    /// </summary>
+    /// <param name="operationId">The unique operation identifier.</param>
+    /// <param name="databaseName">The case-sensitive database name.</param>
+    /// <returns>The gateway database request.</returns>
+    public static KustoGatewayLocalDatabaseRequest ToGatewayLocalDatabaseRequest(
+        Guid operationId,
+        string databaseName)
+    {
+        EnsureOperationId(operationId);
+        EnsureRequiredText(databaseName, 512, "Localhost database name");
+        return new KustoGatewayLocalDatabaseRequest
+        {
+            DatabaseName = databaseName,
+            OperationId = operationId,
+            Version = KustoGatewayRoutes.Version,
+        };
+    }
+
+    /// <summary>
+    /// Validates and extracts a Localhost database name.
+    /// </summary>
+    /// <param name="request">The gateway database request.</param>
+    /// <returns>The validated case-sensitive database name.</returns>
+    public static string ToDomainLocalDatabaseName(KustoGatewayLocalDatabaseRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        EnsureVersion(request.Version);
+        EnsureOperationId(request.OperationId);
+        EnsureRequiredText(request.DatabaseName, 512, "Localhost database name");
+        return request.DatabaseName;
+    }
+
+    /// <summary>
+    /// Maps a Localhost catalog to the gateway wire.
+    /// </summary>
+    /// <param name="databases">The durable local databases.</param>
+    /// <returns>The gateway catalog response.</returns>
+    public static KustoGatewayLocalCatalogResponse ToGatewayLocalCatalog(
+        IReadOnlyList<KustoLocalDatabaseInfo> databases)
+    {
+        ArgumentNullException.ThrowIfNull(databases);
+        return new KustoGatewayLocalCatalogResponse
+        {
+            Databases = databases.Select(database => new KustoGatewayLocalDatabase
+            {
+                CreatedAtUtcTicks = database.CreatedAtUtc.UtcTicks,
+                Name = database.Name,
+                Tables = database.Tables.Select(ToGatewayLocalTable).ToArray(),
+            }).ToArray(),
+            Version = KustoGatewayRoutes.Version,
+        };
+    }
+
+    /// <summary>
+    /// Maps a gateway Localhost catalog to Application models.
+    /// </summary>
+    /// <param name="response">The gateway catalog response.</param>
+    /// <returns>The durable local database descriptors.</returns>
+    public static IReadOnlyList<KustoLocalDatabaseInfo> ToDomainLocalCatalog(
+        KustoGatewayLocalCatalogResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        EnsureVersion(response.Version);
+        return response.Databases.Select(database => new KustoLocalDatabaseInfo(
+            database.Name,
+            new DateTimeOffset(database.CreatedAtUtcTicks, TimeSpan.Zero),
+            database.Tables.Select(ToDomainLocalTable))).ToArray();
+    }
+
+    /// <summary>
+    /// Maps one imported table descriptor to the gateway wire.
+    /// </summary>
+    /// <param name="table">The imported table metadata.</param>
+    /// <returns>The gateway import response.</returns>
+    public static KustoGatewayLocalImportResponse ToGatewayLocalImportResponse(KustoLocalTableInfo table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return new KustoGatewayLocalImportResponse
+        {
+            Table = ToGatewayLocalTable(table),
+            Version = KustoGatewayRoutes.Version,
+        };
+    }
+
+    /// <summary>
+    /// Maps one gateway import response to durable table metadata.
+    /// </summary>
+    /// <param name="response">The gateway import response.</param>
+    /// <returns>The imported table metadata.</returns>
+    public static KustoLocalTableInfo ToDomainLocalImportResponse(KustoGatewayLocalImportResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        EnsureVersion(response.Version);
+        return response.Table is null
+            ? throw new InvalidDataException("The Localhost import returned no table metadata.")
+            : ToDomainLocalTable(response.Table);
     }
 
     /// <summary>
@@ -510,6 +781,30 @@ public static class KustoGatewayMapper
             functions);
     }
 
+    private static KustoGatewayLocalTable ToGatewayLocalTable(KustoLocalTableInfo table)
+    {
+        return new KustoGatewayLocalTable
+        {
+            Columns = table.Columns.Select(column => new KustoGatewayResultColumn
+            {
+                Name = column.Name,
+                TypeName = column.TypeName,
+            }).ToArray(),
+            LastModifiedAtUtcTicks = table.LastModifiedAtUtc.UtcTicks,
+            Name = table.Name,
+            RowCount = table.RowCount,
+        };
+    }
+
+    private static KustoLocalTableInfo ToDomainLocalTable(KustoGatewayLocalTable table)
+    {
+        return new KustoLocalTableInfo(
+            table.Name,
+            table.RowCount,
+            new DateTimeOffset(table.LastModifiedAtUtcTicks, TimeSpan.Zero),
+            table.Columns.Select(column => new KustoLocalColumnInfo(column.Name, column.TypeName)));
+    }
+
     private static void EnsureHttpsClusterUri(Uri clusterUri)
     {
         if (!clusterUri.IsAbsoluteUri || clusterUri.Scheme != Uri.UriSchemeHttps)
@@ -594,6 +889,21 @@ public static class KustoGatewayMapper
 
         EnsureHttpsClusterUri(clusterUri);
         return clusterUri;
+    }
+
+    private static KustoGatewayQueryParameter ToGatewayQueryParameter(KustoQueryParameter parameter)
+    {
+        return new KustoGatewayQueryParameter
+        {
+            Name = parameter.Name,
+            TypeName = parameter.TypeName,
+            Value = parameter.Value,
+        };
+    }
+
+    private static KustoQueryParameter ToDomainQueryParameter(KustoGatewayQueryParameter parameter)
+    {
+        return new KustoQueryParameter(parameter.Name, parameter.TypeName, parameter.Value);
     }
 
     private static KustoScalarType ParseScalarType(int value)

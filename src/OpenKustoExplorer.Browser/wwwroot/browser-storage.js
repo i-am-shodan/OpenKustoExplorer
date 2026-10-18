@@ -143,6 +143,14 @@ globalThis.openKustoExplorerStorageRead = async (partition, name) => {
     return record?.json ?? "";
 };
 
+globalThis.openKustoExplorerStorageDelete = async (partition, name) => {
+    await flushPendingWrites();
+    const database = await openDatabase();
+    const transaction = database.transaction(catalogStoreName, "readwrite");
+    transaction.objectStore(catalogStoreName).delete(createId(partition, name));
+    await waitForTransaction(transaction);
+};
+
 globalThis.openKustoExplorerStoragePreserveInvalid = async (partition, name, json) => {
     await flushPendingWrites();
     const database = await openDatabase();

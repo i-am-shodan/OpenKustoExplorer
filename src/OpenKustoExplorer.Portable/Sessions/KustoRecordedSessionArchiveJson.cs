@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Sessions;
 
@@ -13,7 +14,7 @@ internal static class KustoRecordedSessionArchiveJson
     internal const string FormatName = "OpenKustoExplorer.RecordedSession";
 
     /// <summary>Gets the current archive schema version.</summary>
-    internal const int CurrentVersion = 1;
+    internal const int CurrentVersion = 2;
 
     /// <summary>Writes an archive manifest.</summary>
     /// <param name="stream">The writable manifest stream.</param>
@@ -51,7 +52,7 @@ internal static class KustoRecordedSessionArchiveJson
         }
 
         int version = ReadRequiredInt32(root, "version");
-        if (version != CurrentVersion)
+        if (version is not 1 && version != CurrentVersion)
         {
             throw new InvalidDataException($"Unsupported recorded-session archive version {version}.");
         }
@@ -75,6 +76,7 @@ internal static class KustoRecordedSessionArchiveJson
         writer.WriteString("name", session.Summary.Name);
         writer.WriteString("createdAtUtc", session.Summary.CreatedAtUtc);
         writer.WriteString("lastUpdatedAtUtc", session.Summary.LastUpdatedAtUtc);
+        writer.WriteNumber("storedBytes", session.Summary.StoredBytes);
         WritePeriods(writer, session.Periods);
         WriteExecutions(writer, session.Executions);
         WriteInterests(writer, session.Interests);
@@ -95,6 +97,9 @@ internal static class KustoRecordedSessionArchiveJson
         string name = ReadRequiredString(root, "name", allowEmpty: false);
         DateTimeOffset createdAtUtc = ReadRequiredDateTimeOffset(root, "createdAtUtc");
         DateTimeOffset lastUpdatedAtUtc = ReadRequiredDateTimeOffset(root, "lastUpdatedAtUtc");
+        long storedBytes = root.TryGetProperty("storedBytes", out _)
+            ? ReadRequiredInt64(root, "storedBytes")
+            : 0;
         KustoRecordingPeriod[] periods = ReadRequiredArray(root, "periods")
             .EnumerateArray()
             .Select(element => ReadPeriod(element, sessionId))
@@ -121,7 +126,7 @@ internal static class KustoRecordedSessionArchiveJson
             createdAtUtc,
             lastUpdatedAtUtc,
             executions.Length,
-            0);
+            storedBytes);
         return new KustoRecordedSession(summary, periods, executions, interests, marks, endpoints);
     }
 
@@ -176,7 +181,12 @@ internal static class KustoRecordedSessionArchiveJson
             writer.WriteString("documentId", execution.DocumentId);
             writer.WriteString("documentTitle", execution.DocumentTitle);
             WriteNullableString(writer, "displayName", execution.DisplayName);
-            writer.WriteString("clusterUri", execution.ClusterUri.AbsoluteUri);
+            writer.WriteString("targetKind", execution.Target.Kind.ToString());
+            if (execution.Target.ClusterUri is not null)
+            {
+                writer.WriteString("clusterUri", execution.Target.ClusterUri.AbsoluteUri);
+            }
+
             writer.WriteString("databaseName", execution.DatabaseName);
             writer.WriteString("queryText", execution.QueryText);
             writer.WriteString("startedAtUtc", execution.StartedAtUtc);
@@ -194,11 +204,7 @@ internal static class KustoRecordedSessionArchiveJson
     private static KustoRecordedExecution ReadExecution(JsonElement element, Guid sessionId)
     {
         RequireKind(element, JsonValueKind.Object, "recorded execution");
-        string clusterUriText = ReadRequiredString(element, "clusterUri", allowEmpty: false);
-        if (!Uri.TryCreate(clusterUriText, UriKind.Absolute, out Uri? clusterUri))
-        {
-            throw new InvalidDataException($"Recorded execution cluster URI '{clusterUriText}' is invalid.");
-        }
+        KustoDataSourceTarget target = ReadTarget(element);
 
         return new KustoRecordedExecution(
             ReadRequiredGuid(element, "id"),
@@ -207,8 +213,7 @@ internal static class KustoRecordedSessionArchiveJson
             ReadRequiredInt64(element, "sequence"),
             ReadRequiredGuid(element, "documentId"),
             ReadRequiredString(element, "documentTitle", allowEmpty: false),
-            clusterUri,
-            ReadRequiredString(element, "databaseName", allowEmpty: false),
+            target,
             ReadRequiredString(element, "queryText", allowEmpty: false),
             ReadRequiredDateTimeOffset(element, "startedAtUtc"),
             ReadNullableDateTimeOffset(element, "completedAtUtc"),
@@ -217,6 +222,35 @@ internal static class KustoRecordedSessionArchiveJson
             ReadResult(element),
             ReadRelation(element),
             ReadNullableString(element, "displayName"));
+    }
+
+    private static KustoDataSourceTarget ReadTarget(JsonElement element)
+    {
+        string databaseName = ReadRequiredString(element, "databaseName", allowEmpty: false);
+        string? kindText = ReadNullableString(element, "targetKind");
+        if (kindText is null)
+        {
+            return KustoDataSourceTarget.CreateAdx(ReadClusterUri(element), databaseName);
+        }
+
+        if (!Enum.TryParse(kindText, ignoreCase: true, out KustoDataSourceKind kind)
+            || !Enum.IsDefined(kind))
+        {
+            throw new InvalidDataException($"Recorded execution target kind '{kindText}' is invalid.");
+        }
+
+        return kind == KustoDataSourceKind.Localhost
+            ? KustoDataSourceTarget.CreateLocalhost(databaseName)
+            : KustoDataSourceTarget.CreateAdx(ReadClusterUri(element), databaseName);
+    }
+
+    private static Uri ReadClusterUri(JsonElement element)
+    {
+        string clusterUriText = ReadRequiredString(element, "clusterUri", allowEmpty: false);
+        return Uri.TryCreate(clusterUriText, UriKind.Absolute, out Uri? clusterUri)
+            ? clusterUri
+            : throw new InvalidDataException(
+                $"Recorded execution cluster URI '{clusterUriText}' is invalid.");
     }
 
     private static void WriteResult(Utf8JsonWriter writer, KustoQueryResult? result)

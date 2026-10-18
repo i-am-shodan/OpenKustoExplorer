@@ -1,10 +1,9 @@
 using System.IO.Compression;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
+using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Language;
 using OpenKustoExplorer.Application.Sessions;
-using OpenKustoExplorer.Infrastructure.Sessions;
 using OpenKustoExplorer.Portable.Sessions;
 
 namespace OpenKustoExplorer.Infrastructure.Tests.Sessions;
@@ -15,6 +14,53 @@ namespace OpenKustoExplorer.Infrastructure.Tests.Sessions;
 public sealed class KustoRecordedSessionArchiveServiceTests
 {
     /// <summary>
+    /// Verifies Localhost execution provenance survives an archive round trip.
+    /// </summary>
+    /// <returns>A task that completes after the imported target is inspected.</returns>
+    [Fact]
+    public async Task LocalhostTargetRoundTripsThroughArchive()
+    {
+        using KustoRecordedSessionMetadataStore store = await RecordedSessionTestStore.CreateAsync();
+        KustoRecordingPeriod period = await store.CreateSessionAsync(
+            "Local investigation",
+            DateTimeOffset.UtcNow);
+        Guid executionId = await store.BeginExecutionAsync(new KustoRecordedExecutionStart(
+            period.Id,
+            Guid.NewGuid(),
+            "Local query",
+            KustoDataSourceTarget.CreateLocalhost("Scratch"),
+            "print Value=1",
+            DateTimeOffset.UtcNow,
+            [],
+            null));
+        await store.CompleteExecutionAsync(
+            executionId,
+            new KustoRecordedExecutionCompletion(
+                KustoRecordedExecutionStatus.Succeeded,
+                DateTimeOffset.UtcNow,
+                new KustoQueryResult(
+                    [new KustoResultTable(
+                        "PrimaryResult",
+                        [new KustoResultColumn("Value", "long")],
+                        [new KustoResultRow(["1"])])],
+                    TimeSpan.Zero),
+                null));
+        await store.StopRecordingAsync(period.Id, DateTimeOffset.UtcNow);
+        KustoRecordedSessionArchiveService service = new(store, TimeProvider.System);
+        using MemoryStream archive = new();
+
+        await service.ExportAsync(period.SessionId, archive);
+        archive.Position = 0;
+        KustoRecordedSessionSummary importedSummary = await service.ImportCopyAsync(archive);
+        KustoRecordedExecution importedExecution = Assert.Single(
+            Assert.IsType<KustoRecordedSession>(await store.GetSessionAsync(importedSummary.Id)).Executions);
+
+        Assert.Equal(KustoDataSourceKind.Localhost, importedExecution.Target.Kind);
+        Assert.Equal("Scratch", importedExecution.DatabaseName);
+        Assert.Null(importedExecution.Target.ClusterUri);
+    }
+
+    /// <summary>
     /// Verifies a complete session can be imported repeatedly as independent copies.
     /// </summary>
     /// <returns>A task that completes after the archive round trip.</returns>
@@ -22,11 +68,10 @@ public sealed class KustoRecordedSessionArchiveServiceTests
     public async Task ExportAndImportRoundTripPreservesEvidenceWithFreshIds()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await RecordedSessionTestStore.CreateAsync();
             Guid sourceSessionId = await CreateCompleteSessionAsync(store);
             KustoRecordedSession source = Assert.IsType<KustoRecordedSession>(
                 await store.GetSessionAsync(sourceSessionId));
@@ -87,11 +132,10 @@ public sealed class KustoRecordedSessionArchiveServiceTests
     public async Task ExportRejectsActiveRecording()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await RecordedSessionTestStore.CreateAsync();
             KustoRecordingPeriod period = await store.CreateSessionAsync(
                 "Active investigation",
                 DateTimeOffset.UtcNow);
@@ -118,11 +162,10 @@ public sealed class KustoRecordedSessionArchiveServiceTests
     public async Task ImportRejectsUnsupportedVersionWithoutMutation()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await RecordedSessionTestStore.CreateAsync();
             Guid sessionId = await CreateCompleteSessionAsync(store);
             KustoRecordedSession session = Assert.IsType<KustoRecordedSession>(
                 await store.GetSessionAsync(sessionId));
@@ -149,11 +192,10 @@ public sealed class KustoRecordedSessionArchiveServiceTests
     public async Task ImportRejectsMissingSessionEntry()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await RecordedSessionTestStore.CreateAsync();
             Guid sessionId = await CreateCompleteSessionAsync(store);
             KustoRecordedSession session = Assert.IsType<KustoRecordedSession>(
                 await store.GetSessionAsync(sessionId));
@@ -180,11 +222,10 @@ public sealed class KustoRecordedSessionArchiveServiceTests
     public async Task ImportRejectsManifestMismatch()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await RecordedSessionTestStore.CreateAsync();
             Guid sessionId = await CreateCompleteSessionAsync(store);
             KustoRecordedSession session = Assert.IsType<KustoRecordedSession>(
                 await store.GetSessionAsync(sessionId));
@@ -213,11 +254,10 @@ public sealed class KustoRecordedSessionArchiveServiceTests
     public async Task ImportRejectsUnknownCoordinateWithoutMutation()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await RecordedSessionTestStore.CreateAsync();
             Guid sessionId = await CreateCompleteSessionAsync(store);
             KustoRecordedSession source = Assert.IsType<KustoRecordedSession>(
                 await store.GetSessionAsync(sessionId));
@@ -248,56 +288,7 @@ public sealed class KustoRecordedSessionArchiveServiceTests
         }
     }
 
-    /// <summary>
-    /// Verifies exceeding database capacity rolls back every imported row.
-    /// </summary>
-    /// <returns>A task that completes after the import transaction rolls back.</returns>
-    [Fact]
-    public async Task ImportCapacityFailureRollsBackSession()
-    {
-        string directoryPath = CreateTemporaryDirectory();
-        string sourcePath = Path.Combine(directoryPath, "source.db");
-        string targetPath = Path.Combine(directoryPath, "target.db");
-
-        try
-        {
-            using MemoryStream archiveStream = new();
-            using (SqliteKustoRecordedSessionStore sourceStore = new(sourcePath))
-            {
-                Guid sourceSessionId = await CreateLargeSessionAsync(sourceStore);
-                KustoRecordedSessionArchiveService sourceService = new(sourceStore, TimeProvider.System);
-                await sourceService.ExportAsync(sourceSessionId, archiveStream);
-            }
-
-            long emptyDatabaseBytes;
-            using (SqliteKustoRecordedSessionStore bootstrapStore = new(targetPath))
-            {
-                Assert.Empty(await bootstrapStore.GetSessionsAsync());
-                emptyDatabaseBytes = ReadDatabaseUsedBytes(targetPath);
-            }
-
-            using SqliteKustoRecordedSessionStore targetStore = new(
-                targetPath,
-                maximumSessionCount: 10,
-                maximumExecutionsPerSession: 10,
-                maximumDatabaseBytes: emptyDatabaseBytes + 4096,
-                maximumResultBytesPerExecution: SqliteKustoRecordedSessionStore.MaximumRecordedResultBytesPerExecution);
-            KustoRecordedSessionArchiveService targetService = new(targetStore, TimeProvider.System);
-            archiveStream.Position = 0;
-
-            InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => targetService.ImportCopyAsync(archiveStream));
-
-            Assert.Contains("storage capacity", exception.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Empty(await targetStore.GetSessionsAsync());
-        }
-        finally
-        {
-            DeleteTemporaryDirectory(directoryPath);
-        }
-    }
-
-    private static async Task<Guid> CreateCompleteSessionAsync(SqliteKustoRecordedSessionStore store)
+    private static async Task<Guid> CreateCompleteSessionAsync(KustoRecordedSessionMetadataStore store)
     {
         DateTimeOffset startedAtUtc = new(2026, 9, 18, 10, 0, 0, TimeSpan.Zero);
         KustoRecordingPeriod firstPeriod = await store.CreateSessionAsync("C2 investigation", startedAtUtc);
@@ -397,36 +388,6 @@ public sealed class KustoRecordedSessionArchiveServiceTests
         return firstPeriod.SessionId;
     }
 
-    private static async Task<Guid> CreateLargeSessionAsync(SqliteKustoRecordedSessionStore store)
-    {
-        DateTimeOffset startedAtUtc = new(2026, 9, 18, 11, 0, 0, TimeSpan.Zero);
-        KustoRecordingPeriod period = await store.CreateSessionAsync("Large investigation", startedAtUtc);
-        Guid executionId = await store.BeginExecutionAsync(new KustoRecordedExecutionStart(
-            period.Id,
-            Guid.NewGuid(),
-            "Large result",
-            new KustoQueryRequest(
-                new Uri("https://mock.kusto.example/"),
-                "SyntheticSecurity",
-                "print Payload"),
-            startedAtUtc,
-            [],
-            null));
-        KustoResultTable table = new(
-            "PrimaryResult",
-            [new KustoResultColumn("Payload", "string")],
-            [new KustoResultRow([new string('x', 100_000)])]);
-        await store.CompleteExecutionAsync(
-            executionId,
-            new KustoRecordedExecutionCompletion(
-                KustoRecordedExecutionStatus.Succeeded,
-                startedAtUtc.AddSeconds(1),
-                new KustoQueryResult([table], TimeSpan.FromSeconds(1)),
-                null));
-        await store.StopRecordingAsync(period.Id, startedAtUtc.AddMinutes(1));
-        return period.SessionId;
-    }
-
     private static async Task<MemoryStream> CreateArchiveAsync(
         KustoRecordedSession session,
         int version = KustoRecordedSessionArchiveJson.CurrentVersion,
@@ -463,20 +424,6 @@ public sealed class KustoRecordedSessionArchiveServiceTests
 
         stream.Position = 0;
         return stream;
-    }
-
-    private static long ReadDatabaseUsedBytes(string filePath)
-    {
-        using SqliteConnection connection = new($"Data Source={filePath}");
-        connection.Open();
-        using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "PRAGMA page_count;";
-        long pageCount = (long)(command.ExecuteScalar() ?? 0L);
-        command.CommandText = "PRAGMA freelist_count;";
-        long freePageCount = (long)(command.ExecuteScalar() ?? 0L);
-        command.CommandText = "PRAGMA page_size;";
-        long pageSize = (long)(command.ExecuteScalar() ?? 0L);
-        return Math.Max(0, pageCount - freePageCount) * pageSize;
     }
 
     private static void AssertEquivalentSession(KustoRecordedSession source, KustoRecordedSession imported)
@@ -552,7 +499,6 @@ public sealed class KustoRecordedSessionArchiveServiceTests
 
     private static void DeleteTemporaryDirectory(string directoryPath)
     {
-        SqliteConnection.ClearAllPools();
         if (Directory.Exists(directoryPath))
         {
             Directory.Delete(directoryPath, recursive: true);

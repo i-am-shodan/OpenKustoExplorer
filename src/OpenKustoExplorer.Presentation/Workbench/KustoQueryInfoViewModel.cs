@@ -1,5 +1,6 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Execution;
 
 namespace OpenKustoExplorer.Presentation.Workbench;
@@ -135,12 +136,25 @@ public sealed class KustoQueryInfoViewModel : ObservableObject
         string databaseName,
         DateTimeOffset started)
     {
+        Begin(queryText, KustoDataSourceTarget.CreateAdx(clusterUri, databaseName), started);
+    }
+
+    /// <summary>
+    /// Records a newly started query execution against an explicit provider target.
+    /// </summary>
+    /// <param name="queryText">The independent KQL block.</param>
+    /// <param name="target">The ADX or Localhost database target.</param>
+    /// <param name="started">The local start timestamp.</param>
+    internal void Begin(
+        string queryText,
+        KustoDataSourceTarget target,
+        DateTimeOffset started)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(queryText);
-        ArgumentNullException.ThrowIfNull(clusterUri);
-        ArgumentException.ThrowIfNullOrWhiteSpace(databaseName);
+        ArgumentNullException.ThrowIfNull(target);
 
         ExecutedQueryText = queryText;
-        TargetText = $"{clusterUri.Host} / {databaseName}";
+        TargetText = $"{target.ClusterName} / {target.DatabaseName}";
         StartedText = started.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture);
         CompletedText = "Running";
         DurationText = "Running";

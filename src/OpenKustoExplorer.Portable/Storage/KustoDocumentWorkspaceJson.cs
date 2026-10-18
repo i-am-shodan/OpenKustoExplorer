@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Documents;
 
 namespace OpenKustoExplorer.Portable.Storage;
@@ -9,7 +10,7 @@ namespace OpenKustoExplorer.Portable.Storage;
 /// </summary>
 public static class KustoDocumentWorkspaceJson
 {
-    private const int CurrentVersion = 2;
+    private const int CurrentVersion = 3;
     private const int MinimumSupportedVersion = 1;
 
     /// <summary>
@@ -87,8 +88,7 @@ public static class KustoDocumentWorkspaceJson
         string title = GetRequiredString(element, "title");
         string text = element.GetProperty("text").GetString() ?? string.Empty;
         int caretPosition = element.GetProperty("caretPosition").GetInt32();
-        Uri? clusterUri = null;
-        string? databaseName = null;
+        KustoDataSourceTarget? target = ReadDataSourceTarget(element);
         KustoDocumentTabColor tabColor = ReadTabColor(element);
         string? groupName = ReadOptionalString(element, "groupName");
         bool useAlternatingRows = ReadOptionalBoolean(
@@ -97,25 +97,61 @@ public static class KustoDocumentWorkspaceJson
             defaultValue: true);
         IReadOnlyList<KustoConditionalFormatRule> formattingRules = ReadFormattingRules(element);
 
-        if (element.TryGetProperty("clusterUri", out JsonElement clusterElement)
-            && clusterElement.ValueKind == JsonValueKind.String)
-        {
-            string clusterText = clusterElement.GetString() ?? string.Empty;
-            clusterUri = new Uri(clusterText, UriKind.Absolute);
-            databaseName = GetRequiredString(element, "databaseName");
-        }
-
         return new KustoDocument(
             id,
             title,
             text,
             caretPosition,
-            clusterUri,
-            databaseName,
+            target,
             tabColor,
             groupName,
             useAlternatingRows,
             formattingRules);
+    }
+
+    private static KustoDataSourceTarget? ReadDataSourceTarget(JsonElement element)
+    {
+        string? databaseName = ReadOptionalString(element, "databaseName");
+        string? targetKindText = ReadOptionalString(element, "targetKind");
+        if (targetKindText is not null)
+        {
+            if (!Enum.TryParse(targetKindText, ignoreCase: true, out KustoDataSourceKind targetKind)
+                || !Enum.IsDefined(targetKind))
+            {
+                throw new InvalidDataException($"Unknown document target kind '{targetKindText}'.");
+            }
+
+            return targetKind switch
+            {
+                KustoDataSourceKind.Localhost => KustoDataSourceTarget.CreateLocalhost(
+                    databaseName ?? throw new InvalidDataException("A Localhost target requires a database name.")),
+                KustoDataSourceKind.Adx => KustoDataSourceTarget.CreateAdx(
+                    ReadClusterUri(element),
+                    databaseName ?? throw new InvalidDataException("An ADX target requires a database name.")),
+                _ => throw new InvalidDataException($"Unsupported document target kind '{targetKind}'."),
+            };
+        }
+
+        if (element.TryGetProperty("clusterUri", out JsonElement legacyCluster)
+            && legacyCluster.ValueKind == JsonValueKind.String)
+        {
+            return KustoDataSourceTarget.CreateAdx(
+                new Uri(legacyCluster.GetString() ?? string.Empty, UriKind.Absolute),
+                databaseName ?? throw new InvalidDataException("An ADX target requires a database name."));
+        }
+
+        return null;
+    }
+
+    private static Uri ReadClusterUri(JsonElement element)
+    {
+        if (!element.TryGetProperty("clusterUri", out JsonElement clusterElement)
+            || clusterElement.ValueKind != JsonValueKind.String)
+        {
+            throw new InvalidDataException("An ADX target requires a cluster URI.");
+        }
+
+        return new Uri(clusterElement.GetString() ?? string.Empty, UriKind.Absolute);
     }
 
     private static bool ReadOptionalBoolean(
@@ -256,13 +292,22 @@ public static class KustoDocumentWorkspaceJson
             writer.WriteEndArray();
         }
 
-        if (document.ClusterUri is not null)
+        if (document.Target is not null)
         {
-            writer.WriteString("clusterUri", document.ClusterUri.AbsoluteUri);
-            writer.WriteString("databaseName", document.DatabaseName);
+            writer.WriteString("targetKind", document.Target.Kind.ToString());
+            writer.WriteString("databaseName", document.Target.DatabaseName);
+            if (document.Target.ClusterUri is not null)
+            {
+                writer.WriteString("clusterUri", document.Target.ClusterUri.AbsoluteUri);
+            }
+            else
+            {
+                writer.WriteNull("clusterUri");
+            }
         }
         else
         {
+            writer.WriteNull("targetKind");
             writer.WriteNull("clusterUri");
             writer.WriteNull("databaseName");
         }

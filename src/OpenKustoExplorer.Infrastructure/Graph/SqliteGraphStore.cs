@@ -75,10 +75,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
     /// <inheritdoc />
     public Task<GraphCatalog> GetCatalogAsync(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        return Task.FromResult(GraphSqliteCatalogReader.ReadCatalog(connection));
+        return ReadAsync(static connection => GraphSqliteCatalogReader.ReadCatalog(connection), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -284,11 +281,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
     /// <inheritdoc />
     public Task<GraphStateSummary> GetStateAsync(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphStateSummary state = GraphSqliteReader.ReadState(connection);
-        return Task.FromResult(state);
+        return ReadAsync(static connection => GraphSqliteReader.ReadState(connection), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -296,10 +289,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         GraphSnapshot snapshot,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        return Task.FromResult(GraphSqliteReader.ReadState(connection, snapshot));
+        return ReadAsync(connection => GraphSqliteReader.ReadState(connection, snapshot), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -307,11 +297,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         GraphSnapshot snapshot,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphQuerySchema schema = GraphCypherExecutor.ReadSchema(connection, snapshot, cancellationToken);
-        return Task.FromResult(schema);
+        return ReadAsync(connection => GraphCypherExecutor.ReadSchema(connection, snapshot, cancellationToken), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -320,11 +306,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphQueryResult result = GraphCypherExecutor.Execute(connection, request, cancellationToken);
-        return Task.FromResult(result);
+        return ReadAsync(connection => GraphCypherExecutor.Execute(connection, request, cancellationToken), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -332,12 +314,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         GraphEntityKey entity,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphEntityDetails? details = GraphSqliteReader.ReadEntityDetails(connection, entity);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(details);
+        return ReadAsync(connection => GraphSqliteReader.ReadEntityDetails(connection, entity), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -346,12 +323,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         GraphEntityKey entity,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphEntityDetails? details = GraphSqliteReader.ReadEntityDetails(connection, snapshot, entity);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(details);
+        return ReadAsync(connection => GraphSqliteReader.ReadEntityDetails(connection, snapshot, entity), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -359,12 +331,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         GraphRelationshipKey relationship,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphRelationshipDetails? details = GraphSqliteReader.ReadRelationshipDetails(connection, relationship);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(details);
+        return ReadAsync(connection => GraphSqliteReader.ReadRelationshipDetails(connection, relationship), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -373,15 +340,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         GraphRelationshipKey relationship,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphRelationshipDetails? details = GraphSqliteReader.ReadRelationshipDetails(
-            connection,
-            snapshot,
-            relationship);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(details);
+        return ReadAsync(connection => GraphSqliteReader.ReadRelationshipDetails(connection, snapshot, relationship), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -392,15 +351,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
     {
         ArgumentOutOfRangeException.ThrowIfEqual(graphId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPoints);
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        IReadOnlyList<GraphTimelinePoint> timeline = GraphSqliteReader.ReadTimeline(
-            connection,
-            graphId,
-            maximumPoints);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(timeline);
+        return ReadAsync(connection => GraphSqliteReader.ReadTimeline(connection, graphId, maximumPoints), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -417,16 +368,9 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             maximumRelationshipCount,
             MaximumViewportRelationshipCount);
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphViewport viewport = GraphSqliteReader.ReadTimelineViewport(
-            connection,
-            point,
-            maximumEntityCount,
-            maximumRelationshipCount,
+        return ReadAsync(
+            connection => GraphSqliteReader.ReadTimelineViewport(connection, point, maximumEntityCount, maximumRelationshipCount, cancellationToken),
             cancellationToken);
-        return Task.FromResult(viewport);
     }
 
     /// <inheritdoc />
@@ -442,16 +386,9 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             maximumRelationshipCount,
             MaximumViewportRelationshipCount);
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphViewport viewport = GraphSqliteReader.ReadViewport(
-            connection,
-            center,
-            maximumEntityCount,
-            maximumRelationshipCount,
+        return ReadAsync(
+            connection => GraphSqliteReader.ReadViewport(connection, center, maximumEntityCount, maximumRelationshipCount, cancellationToken),
             cancellationToken);
-        return Task.FromResult(viewport);
     }
 
     /// <inheritdoc />
@@ -462,18 +399,10 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         int maximumRelationshipCount,
         CancellationToken cancellationToken = default)
     {
-        ValidatePositiveViewportLimits(maximumEntityCount, maximumRelationshipCount);
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphViewport viewport = GraphSqliteReader.ReadViewport(
-            connection,
-            snapshot,
-            center,
-            maximumEntityCount,
-            maximumRelationshipCount,
+        ValidateViewportLimits(maximumEntityCount, maximumRelationshipCount);
+        return ReadAsync(
+            connection => GraphSqliteReader.ReadViewport(connection, snapshot, center, maximumEntityCount, maximumRelationshipCount, cancellationToken),
             cancellationToken);
-        return Task.FromResult(viewport);
     }
 
     /// <inheritdoc />
@@ -493,17 +422,9 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             maximumRelationshipCount,
             MaximumViewportRelationshipCount);
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphViewport viewport = GraphSqliteReader.ReadNeighborhood(
-            connection,
-            centers,
-            maximumDepth,
-            maximumEntityCount,
-            maximumRelationshipCount,
+        return ReadAsync(
+            connection => GraphSqliteReader.ReadNeighborhood(connection, centers, maximumDepth, maximumEntityCount, maximumRelationshipCount, cancellationToken),
             cancellationToken);
-        return Task.FromResult(viewport);
     }
 
     /// <inheritdoc />
@@ -516,18 +437,9 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         CancellationToken cancellationToken = default)
     {
         ValidateNeighborhoodLimits(centers, maximumDepth, maximumEntityCount, maximumRelationshipCount);
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        GraphViewport viewport = GraphSqliteReader.ReadNeighborhood(
-            connection,
-            snapshot,
-            centers,
-            maximumDepth,
-            maximumEntityCount,
-            maximumRelationshipCount,
+        return ReadAsync(
+            connection => GraphSqliteReader.ReadNeighborhood(connection, snapshot, centers, maximumDepth, maximumEntityCount, maximumRelationshipCount, cancellationToken),
             cancellationToken);
-        return Task.FromResult(viewport);
     }
 
     /// <inheritdoc />
@@ -586,15 +498,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(candidates);
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        IReadOnlyList<GraphEntityIdentityConflict> conflicts = GraphSqliteReader.FindIdentityConflicts(
-            connection,
-            snapshot,
-            candidates,
-            cancellationToken);
-        return Task.FromResult(conflicts);
+        return ReadAsync(connection => GraphSqliteReader.FindIdentityConflicts(connection, snapshot, candidates, cancellationToken), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -606,14 +510,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         ArgumentException.ThrowIfNullOrWhiteSpace(searchText);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumResults);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maximumResults, MaximumSearchResults);
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        IReadOnlyList<GraphEntitySummary> results = GraphSqliteReader.SearchEntities(
-            connection,
-            searchText,
-            maximumResults);
-        return Task.FromResult(results);
+        return ReadAsync(connection => GraphSqliteReader.SearchEntities(connection, searchText, maximumResults), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -624,15 +521,7 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         CancellationToken cancellationToken = default)
     {
         ValidateSearch(searchText, maximumResults);
-        ObjectDisposedException.ThrowIf(isDisposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = OpenConnection();
-        IReadOnlyList<GraphEntitySummary> results = GraphSqliteReader.SearchEntities(
-            connection,
-            snapshot,
-            searchText,
-            maximumResults);
-        return Task.FromResult(results);
+        return ReadAsync(connection => GraphSqliteReader.SearchEntities(connection, snapshot, searchText, maximumResults), cancellationToken);
     }
 
     /// <summary>
@@ -808,6 +697,23 @@ public sealed class SqliteGraphStore : IGraphStore, IGraphQueryService, IDisposa
         }
 
         return relationshipsAdded;
+    }
+
+    private Task<TResult> ReadAsync<TResult>(Func<SqliteConnection, TResult> read, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(isDisposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.Run(
+            () =>
+            {
+                ObjectDisposedException.ThrowIf(isDisposed, this);
+                cancellationToken.ThrowIfCancellationRequested();
+                using SqliteConnection connection = OpenConnection();
+                TResult result = read(connection);
+                cancellationToken.ThrowIfCancellationRequested();
+                return result;
+            },
+            cancellationToken);
     }
 
     private async Task<GraphStateSummary> ClearCoreAsync(

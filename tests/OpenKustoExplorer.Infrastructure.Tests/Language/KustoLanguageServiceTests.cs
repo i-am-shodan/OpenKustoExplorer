@@ -79,6 +79,8 @@ public sealed class KustoLanguageServiceTests
         Assert.Equal("Scalar function", help.Kind);
         Assert.Contains("strlen(string): long", help.Signature, StringComparison.Ordinal);
         Assert.Contains("number of characters", help.Description, StringComparison.Ordinal);
+        Assert.Equal(Query.IndexOf("strlen", StringComparison.Ordinal), help.Start);
+        Assert.Equal("strlen".Length, help.Length);
     }
 
     /// <summary>
@@ -101,6 +103,7 @@ public sealed class KustoLanguageServiceTests
         Assert.Equal("Column", help.Kind);
         Assert.Contains("State", help.Signature, StringComparison.Ordinal);
         Assert.Contains("current query scope", help.Description, StringComparison.Ordinal);
+        Assert.Null(help.DocumentationUri);
     }
 
     /// <summary>
@@ -528,6 +531,24 @@ public sealed class KustoLanguageServiceTests
         Assert.NotNull(selection);
         Assert.Equal(Document, selection.Text);
         Assert.Equal(0, selection.Start);
+    }
+
+    /// <summary>
+    /// Verifies typed query parameters are discovered from the official declaration AST in source order.
+    /// </summary>
+    [Fact]
+    public void GetDeclaredQueryParametersReturnsNamesAndTypes()
+    {
+        const string Query = """
+            declare query_parameters(start:datetime, end:datetime, region:string = 'west');
+            Events | where Timestamp >= start and Timestamp < end and Region == region
+            """;
+        KustoLanguageService languageService = new();
+
+        IReadOnlyList<KustoDeclaredQueryParameter> parameters = languageService.GetDeclaredQueryParameters(Query);
+
+        Assert.Equal(["start", "end", "region"], parameters.Select(parameter => parameter.Name));
+        Assert.Equal(["datetime", "datetime", "string"], parameters.Select(parameter => parameter.TypeName));
     }
 
     /// <summary>

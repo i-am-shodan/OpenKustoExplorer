@@ -63,7 +63,7 @@ public sealed class KustoRecordedChainQueryGenerator : IKustoRecordedChainQueryG
 
     private static bool TargetMatches(KustoRelationalChainPlan plan, KustoDatabaseSchema schema)
     {
-        return string.Equals(plan.ClusterUri.Host, schema.ClusterName, StringComparison.OrdinalIgnoreCase)
+        return string.Equals(plan.Target.ClusterName, schema.ClusterName, StringComparison.OrdinalIgnoreCase)
             && string.Equals(plan.DatabaseName, schema.DatabaseName, StringComparison.OrdinalIgnoreCase);
     }
 

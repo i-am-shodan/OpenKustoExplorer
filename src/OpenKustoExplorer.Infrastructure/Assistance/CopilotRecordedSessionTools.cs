@@ -714,7 +714,7 @@ internal static class CopilotRecordedSessionTools
         writer.WriteString("name", Truncate(GetExecutionName(execution)));
         writer.WriteString("status", execution.Status.ToString());
         writer.WriteString("startedAtUtc", execution.StartedAtUtc);
-        writer.WriteString("cluster", Truncate(execution.ClusterUri.Host));
+        writer.WriteString("cluster", Truncate(execution.Target.ClusterName));
         writer.WriteString("database", Truncate(execution.DatabaseName));
         writer.WriteNumber("retainedRowCount", execution.Result?.Tables.Sum(table => table.Rows.Count) ?? 0);
         writer.WritePropertyName("tables");
@@ -869,7 +869,7 @@ internal static class CopilotRecordedSessionTools
         writer.WriteString("executionId", execution.Id);
         writer.WriteNumber("sequence", execution.Sequence);
         writer.WriteString("name", Truncate(GetExecutionName(execution)));
-        writer.WriteString("cluster", Truncate(execution.ClusterUri.Host));
+        writer.WriteString("cluster", Truncate(execution.Target.ClusterName));
         writer.WriteString("database", Truncate(execution.DatabaseName));
         writer.WriteString("status", execution.Status.ToString());
         writer.WriteString("queryText", Truncate(execution.QueryText, MaximumQueryLength));

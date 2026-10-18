@@ -251,8 +251,8 @@
       <Setter Property="Opacity" Value="0.55" />
     </Style>
     <Style Selector="TabStrip.documentTabs Button.treeAction">
-      <Setter Property="Width" Value="22" />
-      <Setter Property="Height" Value="22" />
+      <Setter Property="Width" Value="24" />
+      <Setter Property="Height" Value="24" />
     </Style>
     <Style Selector="TreeView">
       <Setter Property="Background" Value="Transparent" />
@@ -287,7 +287,7 @@
       <Setter Property="MinHeight" Value="34" />
       <Setter Property="MaxHeight" Value="34" />
     </Style>
-    <Style Selector="Button:focus-visible, ComboBox:focus-visible, RadioButton:focus-visible, TabItem:focus-visible, TextBox:focus-visible, ToggleSwitch:focus-visible, TreeViewItem:focus-visible">
+    <Style Selector="Button:focus-visible, ComboBox:focus-visible, RadioButton:focus-visible, TabItem:focus-visible, TextBox:focus-visible, ToggleSwitch:focus-visible, TreeViewItem:focus-visible, :is(Control).resultCell:focus-visible, :is(Control).chart:focus-visible">
       <Setter Property="FocusAdorner">
         <Template>
           <Border

@@ -9,6 +9,17 @@ namespace OpenKustoExplorer.Application.Language;
 public interface IKustoLanguageService
 {
     /// <summary>
+    /// Gets typed parameters declared in one KQL query block.
+    /// </summary>
+    /// <param name="text">The complete query block text.</param>
+    /// <returns>Declared parameters in source order.</returns>
+    public IReadOnlyList<KustoDeclaredQueryParameter> GetDeclaredQueryParameters(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return [];
+    }
+
+    /// <summary>
     /// Gets the independent KQL query block selected by a caret position.
     /// </summary>
     /// <param name="text">The complete KQL document text.</param>

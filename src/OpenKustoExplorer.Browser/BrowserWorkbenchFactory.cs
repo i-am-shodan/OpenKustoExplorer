@@ -109,7 +109,10 @@ internal static class BrowserWorkbenchFactory
             recordedSessionArchiveService: new KustoRecordedSessionArchiveService(
                 bootstrapContext.RecordedSessionStore,
                 TimeProvider.System),
-            performanceSink: performanceSink);
+            performanceSink: performanceSink,
+            localWorkspaceService: bootstrapContext.LocalhostWorkspace,
+            federatedQueryService: gatewayClient,
+            shardedQueryService: bootstrapContext.LocalhostWorkspace);
         BrowserInterop.MarkPerformance("viewmodel.create.complete");
 
         BrowserInterop.MarkPerformance("view.create.start");

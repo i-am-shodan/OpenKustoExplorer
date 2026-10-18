@@ -3,6 +3,7 @@ using System.Reflection.PortableExecutable;
 using OpenKustoExplorer.Desktop.Charts;
 using OpenKustoExplorer.Kusto.Execution;
 using OpenKustoExplorer.Kusto.Language;
+using OpenKustoExplorer.Local;
 
 namespace OpenKustoExplorer.Architecture.Tests;
 
@@ -102,10 +103,47 @@ public sealed class BrowserDependencyTests
         Assert.True(File.Exists(browserAssemblyPath), $"Browser assembly was not built at '{browserAssemblyPath}'.");
 
         string[] referencedAssemblyNames = GetReferencedAssemblyNames(browserAssemblyPath);
+        string[] referencedTypeNames = GetReferencedTypeNames(browserAssemblyPath);
 
         Assert.DoesNotContain("OpenKustoExplorer.Infrastructure", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Local", referencedAssemblyNames);
         Assert.DoesNotContain("OpenKustoExplorer.Desktop", referencedAssemblyNames);
+        Assert.DoesNotContain("KustoLoco.Core", referencedAssemblyNames);
+        Assert.DoesNotContain("KustoLoco.FileFormats", referencedAssemblyNames);
         Assert.DoesNotContain("Lucide.Avalonia", referencedAssemblyNames);
+        Assert.Contains(
+            "OpenKustoExplorer.Kusto.Gateway.V1.KustoGatewayClient",
+            referencedTypeNames);
+        Assert.Contains(
+            "OpenKustoExplorer.Application.Sessions.IKustoRecordedSessionArchiveStore",
+            referencedTypeNames);
+        Assert.DoesNotContain(
+            "OpenKustoExplorer.Portable.Sessions.KustoRecordedSessionMetadataStore",
+            referencedTypeNames);
+        Assert.DoesNotContain(
+            "OpenKustoExplorer.Portable.Sessions.IKustoRecordedSessionMetadataPersistence",
+            referencedTypeNames);
+    }
+
+    /// <summary>
+    /// Verifies the local engine adapter depends inward on Application rather than host or UI assemblies.
+    /// </summary>
+    [Fact]
+    public void LocalDoesNotReferenceHostImplementations()
+    {
+        string[] referencedAssemblyNames = typeof(KustoLocoLocalQueryEngine).Assembly
+            .GetReferencedAssemblies()
+            .Select(assemblyName => assemblyName.Name ?? string.Empty)
+            .ToArray();
+
+        Assert.Contains("OpenKustoExplorer.Application", referencedAssemblyNames);
+        Assert.Contains("KustoLoco.Core", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Infrastructure", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Presentation", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Desktop", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Browser", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Web", referencedAssemblyNames);
+        Assert.DoesNotContain("Avalonia", referencedAssemblyNames);
     }
 
     /// <summary>

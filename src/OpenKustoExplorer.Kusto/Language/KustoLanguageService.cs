@@ -22,6 +22,28 @@ public sealed class KustoLanguageService : IKustoLanguageService
     private CodeScript? cachedScript;
 
     /// <inheritdoc />
+    public IReadOnlyList<KustoDeclaredQueryParameter> GetDeclaredQueryParameters(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        List<KustoDeclaredQueryParameter> parameters = [];
+        KustoCode.Parse(text).Syntax.WalkNodes(node =>
+        {
+            if (node is not QueryParametersStatement statement)
+            {
+                return;
+            }
+
+            parameters.AddRange(statement.Parameters
+                .Select(item => item.Element.NameAndType)
+                .Where(declaration => declaration.Type is PrimitiveTypeExpression)
+                .Select(declaration => new KustoDeclaredQueryParameter(
+                    declaration.Name.SimpleName,
+                    ((PrimitiveTypeExpression)declaration.Type).Type.ValueText.ToLowerInvariant())));
+        });
+        return parameters;
+    }
+
+    /// <inheritdoc />
     public KustoGraphQueryPlan? GetGraphQueryPlanAtPosition(string text, int caretPosition)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -288,10 +310,10 @@ public sealed class KustoLanguageService : IKustoLanguageService
         string elementText = text.Substring(element.Start, element.Length);
         _ = KustoHelpCatalog.TryGet(elementText, out KustoHelpCatalogEntry? catalogEntry);
         QuickInfoItem? semanticItem = null;
-        string? semanticDescription = null;
+        QuickInfo? quickInfo = null;
         if (catalogEntry?.Signature is null)
         {
-            QuickInfo quickInfo = block.Service.GetQuickInfo(
+            quickInfo = block.Service.GetQuickInfo(
                 helpPosition,
                 QuickInfoOptions.Default.WithShowDiagnostics(false),
                 cancellationToken);
@@ -301,31 +323,36 @@ public sealed class KustoLanguageService : IKustoLanguageService
                     or QuickInfoKind.Literal
                     or QuickInfoKind.Warning
                     or QuickInfoKind.Suggestion));
-            semanticDescription = quickInfo.Items
-                .FirstOrDefault(item => item.Kind == QuickInfoKind.Text && !string.IsNullOrWhiteSpace(item.Text))
-                ?.Text;
         }
 
-        string? signature = semanticItem?.Text;
+        if (catalogEntry is not null)
+        {
+            return new KustoSyntaxHelp(
+                catalogEntry.Title,
+                catalogEntry.Kind,
+                semanticItem?.Text ?? catalogEntry.Signature,
+                catalogEntry.Description,
+                element.Start,
+                element.Length,
+                catalogEntry.DocumentationUri);
+        }
 
-        if (catalogEntry is null && semanticItem is null)
+        if (semanticItem is null)
         {
             return null;
         }
 
-        string title = catalogEntry?.Title ?? elementText;
-        string kind = catalogEntry?.Kind ?? GetHelpKind(semanticItem!.Kind);
-        string description = catalogEntry?.Description
-            ?? semanticDescription
-            ?? GetSemanticDescription(semanticItem!.Kind);
+        string? semanticDescription = quickInfo?.Items
+            .FirstOrDefault(item => item.Kind == QuickInfoKind.Text && !string.IsNullOrWhiteSpace(item.Text))
+            ?.Text;
         return new KustoSyntaxHelp(
-            title,
-            kind,
-            signature ?? catalogEntry?.Signature,
-            description,
+            elementText,
+            GetHelpKind(semanticItem.Kind),
+            semanticItem.Text,
+            semanticDescription ?? GetSemanticDescription(semanticItem.Kind),
             element.Start,
             element.Length,
-            catalogEntry?.DocumentationUri);
+            null);
     }
 
     private static KustoGraphQueryPlan? CreateGraphQueryPlan(

@@ -15,12 +15,12 @@ if (-not (Test-Path -LiteralPath $propsPath -PathType Leaf)) {
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
 $content = $utf8.GetString([IO.File]::ReadAllBytes($propsPath))
 $pattern = '<VersionPrefix>(?<version>[^<]+)</VersionPrefix>'
-$matches = [regex]::Matches($content, $pattern)
-if ($matches.Count -ne 1) {
+$versionMatches = [regex]::Matches($content, $pattern)
+if ($versionMatches.Count -ne 1) {
     throw 'Directory.Build.props must contain exactly one VersionPrefix element.'
 }
 
-$versionText = $matches[0].Groups['version'].Value.Trim()
+$versionText = $versionMatches[0].Groups['version'].Value.Trim()
 $versionMatch = [regex]::Match(
     $versionText,
     '^(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)$')
@@ -45,7 +45,7 @@ $nextMajor = $major + 1
 
 $nextVersion = "$nextMajor.0.0"
 $replacement = "<VersionPrefix>$nextVersion</VersionPrefix>"
-$match = $matches[0]
+$match = $versionMatches[0]
 $updatedContent = $content.Substring(0, $match.Index) + $replacement +
     $content.Substring($match.Index + $match.Length)
 

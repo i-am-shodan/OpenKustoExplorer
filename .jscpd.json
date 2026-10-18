@@ -1,0 +1,17 @@
+{
+  "format": ["csharp", "javascript", "powershell"],
+  "minLines": 10,
+  "minTokens": 80,
+  "threshold": 100,
+  "reporters": ["json", "markdown"],
+  "ignore": [
+    "**/node_modules/**",
+    "**/bin/**",
+    "**/obj/**",
+    "**/artifacts/**",
+    "**/.git/**",
+    "**/video/**",
+    "**/*.g.cs",
+    "**/*.min.js"
+  ]
+}

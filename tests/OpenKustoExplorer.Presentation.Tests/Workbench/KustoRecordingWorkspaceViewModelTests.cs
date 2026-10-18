@@ -1,10 +1,8 @@
 using System.Text;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Sessions;
 using OpenKustoExplorer.Domain.Schema;
-using OpenKustoExplorer.Infrastructure.Sessions;
 using OpenKustoExplorer.Portable.Sessions;
 using OpenKustoExplorer.Presentation.Workbench;
 
@@ -49,8 +47,7 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     public async Task OpenRecordingFailureStillShowsDialogAndError()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
-        SqliteKustoRecordedSessionStore store = new(filePath);
+        KustoRecordedSessionMetadataStore store = await CreateStoreAsync();
 
         try
         {
@@ -62,6 +59,7 @@ public sealed class KustoRecordingWorkspaceViewModelTests
             Assert.True(viewModel.IsRecordingDialogOpen);
             Assert.True(viewModel.HasRecordingError);
             Assert.NotEmpty(viewModel.RecordingErrorText);
+            Assert.Equal("Could not open recording setup", viewModel.RecordingStatusText);
         }
         finally
         {
@@ -78,8 +76,7 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     public async Task StopRecordingFailurePreservesStateAndReportsError()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
-        SqliteKustoRecordedSessionStore store = new(filePath);
+        KustoRecordedSessionMetadataStore store = await CreateStoreAsync();
 
         try
         {
@@ -95,6 +92,7 @@ public sealed class KustoRecordingWorkspaceViewModelTests
             Assert.True(viewModel.HasActiveRecording);
             Assert.True(viewModel.HasRecordingError);
             Assert.NotEmpty(viewModel.RecordingErrorText);
+            Assert.Contains("Could not stop", viewModel.RecordingStatusText, StringComparison.Ordinal);
         }
         finally
         {
@@ -111,8 +109,7 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     public async Task HiddenWorkspaceDefersStopRefreshUntilNextLoad()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
-        using SqliteKustoRecordedSessionStore store = new(filePath);
+        using KustoRecordedSessionMetadataStore store = await CreateStoreAsync();
 
         try
         {
@@ -122,9 +119,12 @@ public sealed class KustoRecordingWorkspaceViewModelTests
             viewModel.NewSessionName = "Deferred refresh";
             await viewModel.StartRecordingCommand.ExecuteAsync(null);
 
+            Assert.Equal("Recording Deferred refresh", viewModel.RecordingStatusText);
+
             await viewModel.StopRecordingCommand.ExecuteAsync(null);
 
             Assert.False(viewModel.HasActiveRecording);
+            Assert.Equal("Stopped recording Deferred refresh", viewModel.RecordingStatusText);
             Assert.True(await viewModel.EnsureLoadedAsync(CancellationToken.None));
             Assert.False(await viewModel.EnsureLoadedAsync(CancellationToken.None));
             Assert.Single(viewModel.Sessions);
@@ -320,11 +320,10 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     public async Task MarkingLaterRecordedResultPageRestoresSelectedRow()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await CreateStoreAsync();
             KustoRecordingWorkspaceViewModel viewModel = CreateViewModel(store);
             await viewModel.OpenRecordingCommand.ExecuteAsync(null);
             viewModel.NewSessionName = "Paged marks";
@@ -377,11 +376,10 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     public async Task MarkLiveColumnPersistsEveryValue()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await CreateStoreAsync();
             KustoRecordingWorkspaceViewModel viewModel = CreateViewModel(store);
             await viewModel.OpenRecordingCommand.ExecuteAsync(null);
             viewModel.NewSessionName = "Column marks";
@@ -433,11 +431,10 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     public async Task RecordingWorkflowPersistsAutomaticAndManualInterests()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await CreateStoreAsync();
             KustoRecordingWorkspaceViewModel viewModel = CreateViewModel(store);
             await viewModel.OpenRecordingCommand.ExecuteAsync(null);
             viewModel.NewSessionName = "Security research";
@@ -580,11 +577,10 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     public async Task PauseDiscardsInFlightExecutionAndResumeStartsNewPeriod()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Join(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await CreateStoreAsync();
             KustoRecordingWorkspaceViewModel viewModel = CreateViewModel(store);
             await viewModel.OpenRecordingCommand.ExecuteAsync(null);
             viewModel.NewSessionName = "Paused investigation";
@@ -662,11 +658,10 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     public async Task SettingEndpointPreservesSelectedExecution()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await CreateStoreAsync();
             KustoRecordingWorkspaceViewModel viewModel = CreateViewModel(store);
             await viewModel.OpenRecordingCommand.ExecuteAsync(null);
             viewModel.NewSessionName = "Endpoint selection";
@@ -726,7 +721,7 @@ public sealed class KustoRecordingWorkspaceViewModelTests
 
             Assert.Equal(firstExecutionId, viewModel.SelectedExecution.Id);
             KustoRecordedResultTableViewModel selectedTable = Assert.Single(firstExecution.Tables);
-            Assert.Equal("Results", selectedTable.DisplayName);
+            Assert.Equal("Result 1", selectedTable.DisplayName);
             Assert.Contains("url", selectedTable.MetadataText, StringComparison.Ordinal);
             KustoResultCellViewModel startCell = selectedTable.Rows[0].Cells[0];
             Assert.True(viewModel.HasSelectedResultValue);
@@ -743,6 +738,9 @@ public sealed class KustoRecordingWorkspaceViewModelTests
             Assert.Equal("https://malware.example.test/c2", viewModel.ChainStartValueText);
             Assert.Contains("OutboundBrowsing · by url", viewModel.ChainStartLocationText, StringComparison.Ordinal);
             Assert.True(viewModel.HasSelectedResultValue);
+            Assert.NotSame(startCell, viewModel.SelectedTable.Rows[0].Cells[0]);
+            Assert.True(viewModel.SelectedTable.Rows[0].Cells[0].IsActionTarget);
+            Assert.False(startCell.IsActionTarget);
 
             viewModel.SelectedExecution = secondExecution;
             Assert.False(startCell.IsActionTarget);
@@ -796,49 +794,6 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     }
 
     /// <summary>
-    /// Verifies an incompatible database opens recovery and can be replaced without throwing through the UI command.
-    /// </summary>
-    /// <returns>A task that completes after recovery creates empty storage.</returns>
-    [Fact]
-    public async Task RefreshOffersRecoveryForIncompatibleDatabase()
-    {
-        string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
-
-        try
-        {
-            using (SqliteConnection connection = new($"Data Source={filePath}"))
-            {
-                await connection.OpenAsync();
-                using SqliteCommand command = connection.CreateCommand();
-                command.CommandText = "PRAGMA user_version = 4;";
-                await command.ExecuteNonQueryAsync();
-            }
-
-            using SqliteKustoRecordedSessionStore store = new(filePath);
-            KustoRecordingWorkspaceViewModel viewModel = CreateViewModel(store);
-
-            await viewModel.RefreshCommand.ExecuteAsync(null);
-
-            Assert.True(viewModel.IsDatabaseRecoveryOpen);
-            Assert.True(viewModel.CanResetDatabase);
-            Assert.Equal(directoryPath, viewModel.DatabaseDirectoryPath);
-            Assert.Contains("version 4", viewModel.DatabaseRecoveryMessage, StringComparison.Ordinal);
-
-            await viewModel.ResetDatabaseCommand.ExecuteAsync(null);
-
-            Assert.False(viewModel.IsDatabaseRecoveryOpen);
-            Assert.False(viewModel.HasDatabaseRecoveryError);
-            Assert.Empty(viewModel.Sessions);
-            Assert.Empty(await store.GetSessionsAsync());
-        }
-        finally
-        {
-            DeleteTemporaryDirectory(directoryPath);
-        }
-    }
-
-    /// <summary>
     /// Verifies archive export requires a selected finalized session and delegates its stream.
     /// </summary>
     /// <returns>A task that completes after export and recording state changes.</returns>
@@ -846,11 +801,10 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     public async Task ArchiveExportTracksSelectionAndRecordingState()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await CreateStoreAsync();
             FakeRecordedSessionArchiveService archiveService = new();
             KustoRecordingWorkspaceViewModel viewModel = CreateViewModel(store, archiveService);
 
@@ -901,11 +855,10 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     public async Task ArchiveImportRefreshesAndSelectsImportedCopy()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await CreateStoreAsync();
             FakeRecordedSessionArchiveService archiveService = new();
             archiveService.ImportAction = async (_, cancellationToken) =>
             {
@@ -945,11 +898,10 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     public async Task ArchiveImportFailurePreservesSelection()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await CreateStoreAsync();
             KustoRecordingPeriod period = await store.CreateSessionAsync("Existing", DateTimeOffset.UtcNow);
             await store.StopRecordingAsync(period.Id, DateTimeOffset.UtcNow.AddMinutes(1));
             FakeRecordedSessionArchiveService archiveService = new()
@@ -976,7 +928,7 @@ public sealed class KustoRecordingWorkspaceViewModelTests
     }
 
     private static KustoRecordingWorkspaceViewModel CreateViewModel(
-        SqliteKustoRecordedSessionStore store,
+        IKustoRecordedSessionStore store,
         IKustoRecordedSessionArchiveService? archiveService = null)
     {
         KustoRecordedChainSearcher searcher = new(store);
@@ -989,6 +941,9 @@ public sealed class KustoRecordingWorkspaceViewModelTests
             new KustoRecordedChainQueryGenerator(),
             archiveService: archiveService);
     }
+
+    private static Task<KustoRecordedSessionMetadataStore> CreateStoreAsync()
+        => KustoRecordedSessionMetadataStore.CreateAsync(new MemoryMetadataPersistence());
 
     private static KustoDatabaseSchema CreateSchema()
     {
@@ -1081,10 +1036,27 @@ public sealed class KustoRecordingWorkspaceViewModelTests
 
     private static void DeleteTemporaryDirectory(string directoryPath)
     {
-        SqliteConnection.ClearAllPools();
         if (Directory.Exists(directoryPath))
         {
             Directory.Delete(directoryPath, true);
+        }
+    }
+
+    private sealed class MemoryMetadataPersistence : IKustoRecordedSessionMetadataPersistence
+    {
+        private string? json;
+
+        public Task<string?> LoadAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(json);
+        }
+
+        public Task SaveAsync(string metadataJson, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            json = metadataJson;
+            return Task.CompletedTask;
         }
     }
 

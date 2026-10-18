@@ -8,7 +8,7 @@ namespace OpenKustoExplorer.Infrastructure.Execution;
 /// </summary>
 internal sealed class KustoAuthenticationSession : IDisposable
 {
-    private readonly IPublicClientApplication publicClientApplication;
+    private readonly IKustoAuthenticationClient publicClientApplication;
     private readonly Action<AuthenticationResult> authenticationCompleted;
     private readonly SemaphoreSlim tokenGate = new(1, 1);
     private readonly string[] scopes;
@@ -17,11 +17,11 @@ internal sealed class KustoAuthenticationSession : IDisposable
     /// Initializes a new instance of the <see cref="KustoAuthenticationSession"/> class.
     /// </summary>
     /// <param name="metadata">The cluster-advertised authentication settings.</param>
-    /// <param name="publicClientApplication">The process-lifetime shared MSAL public client.</param>
+    /// <param name="publicClientApplication">The process-lifetime shared authentication client.</param>
     /// <param name="authenticationCompleted">Records the successfully authenticated account.</param>
     public KustoAuthenticationSession(
         KustoAuthenticationMetadata metadata,
-        IPublicClientApplication publicClientApplication,
+        IKustoAuthenticationClient publicClientApplication,
         Action<AuthenticationResult> authenticationCompleted)
     {
         ArgumentNullException.ThrowIfNull(metadata);
@@ -47,9 +47,7 @@ internal sealed class KustoAuthenticationSession : IDisposable
         {
             result = await TryAcquireTokenSilentlyAsync(cancellationToken).ConfigureAwait(false);
             result ??= await publicClientApplication
-                .AcquireTokenInteractive(scopes)
-                .WithUseEmbeddedWebView(false)
-                .ExecuteAsync(cancellationToken)
+                .AcquireTokenInteractiveAsync(scopes, cancellationToken)
                 .ConfigureAwait(false);
         }
         finally
@@ -78,8 +76,7 @@ internal sealed class KustoAuthenticationSession : IDisposable
             try
             {
                 result = await publicClientApplication
-                    .AcquireTokenSilent(scopes, account)
-                    .ExecuteAsync(cancellationToken)
+                    .AcquireTokenSilentAsync(scopes, account, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (MsalUiRequiredException)

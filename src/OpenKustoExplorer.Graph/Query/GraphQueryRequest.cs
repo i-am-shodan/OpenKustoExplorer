@@ -6,6 +6,11 @@ namespace OpenKustoExplorer.Graph.Query;
 public sealed class GraphQueryRequest
 {
     /// <summary>
+    /// Gets the maximum parser expression budget, including nested groups and function arguments.
+    /// </summary>
+    public const int MaximumExpressionCount = 256;
+
+    /// <summary>
     /// Gets the maximum accepted openCypher text length.
     /// </summary>
     public const int MaximumQueryTextLength = 32 * 1024;

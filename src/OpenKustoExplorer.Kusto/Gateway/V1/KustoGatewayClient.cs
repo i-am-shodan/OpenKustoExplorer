@@ -5,7 +5,9 @@ using OpenKustoExplorer.Application.Assistance;
 using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Language;
+using OpenKustoExplorer.Application.Local;
 using OpenKustoExplorer.Domain.Schema;
+using OpenKustoExplorer.Kusto.Language;
 using static OpenKustoExplorer.Kusto.Gateway.V1.KustoGatewayContracts;
 
 namespace OpenKustoExplorer.Kusto.Gateway.V1;
@@ -13,10 +15,17 @@ namespace OpenKustoExplorer.Kusto.Gateway.V1;
 /// <summary>
 /// Calls the same-origin version-one Kusto gateway from a portable client.
 /// </summary>
-public sealed class KustoGatewayClient : IKustoCatalogService, IKustoGraphQueryService, IKustoQueryService, IDisposable
+public sealed partial class KustoGatewayClient :
+    IKustoCatalogService,
+    IKustoFederatedQueryService,
+    IKustoGraphQueryService,
+    IKustoQueryService,
+    IKustoShardedQueryService,
+    IDisposable
 {
     private static readonly TimeSpan CancellationRequestTimeout = TimeSpan.FromSeconds(5);
     private readonly HttpClient httpClient;
+    private readonly KustoFederatedQueryPlanner federatedQueryPlanner = new();
     private readonly SemaphoreSlim sessionGate = new(1, 1);
     private KustoGatewaySessionResponse? session;
     private bool disposed;
@@ -50,6 +59,206 @@ public sealed class KustoGatewayClient : IKustoCatalogService, IKustoGraphQueryS
             KustoGatewayJsonContext.Default.KustoGatewayQueryResponse,
             cancellationToken).ConfigureAwait(false);
         return KustoGatewayMapper.ToDomainResult(response);
+    }
+
+    /// <inheritdoc />
+    public bool IsFederatedQuery(string queryText, string localDatabaseName)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return federatedQueryPlanner.TryPlan(queryText, localDatabaseName, out _);
+    }
+
+    /// <inheritdoc />
+    public async Task<KustoQueryResult> ExecuteAsync(
+        string queryText,
+        string localDatabaseName,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        Guid operationId = Guid.NewGuid();
+        KustoGatewayLocalQueryRequest gatewayRequest = KustoGatewayMapper.ToGatewayLocalQueryRequest(
+            operationId,
+            new KustoLocalQueryRequest(localDatabaseName, queryText));
+        KustoGatewayQueryResponse response = await SendOperationAsync(
+            KustoGatewayRoutes.FederatedQuery,
+            operationId,
+            gatewayRequest,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalQueryRequest,
+            KustoGatewayJsonContext.Default.KustoGatewayQueryResponse,
+            cancellationToken).ConfigureAwait(false);
+        return KustoGatewayMapper.ToDomainResult(response);
+    }
+
+    /// <inheritdoc />
+    public async Task<KustoShardedQueryResult> ExecuteAsync(
+        KustoShardedQueryRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(request);
+        Guid operationId = Guid.NewGuid();
+        KustoGatewayShardedQueryRequest gatewayRequest = KustoGatewayMapper.ToGatewayShardedQueryRequest(
+            operationId,
+            request);
+        KustoGatewayQueryResponse response = await SendOperationAsync(
+            KustoGatewayRoutes.ShardedQuery,
+            operationId,
+            gatewayRequest,
+            KustoGatewayJsonContext.Default.KustoGatewayShardedQueryRequest,
+            KustoGatewayJsonContext.Default.KustoGatewayQueryResponse,
+            cancellationToken).ConfigureAwait(false);
+        KustoQueryResult result = KustoGatewayMapper.ToDomainResult(response);
+        int rowCount = result.Tables.Count == 0 ? 0 : result.Tables[0].Rows.Count;
+        return new KustoShardedQueryResult(request.ShardCount, rowCount, result);
+    }
+
+    /// <summary>
+    /// Creates one database in the authenticated user's Localhost workspace.
+    /// </summary>
+    /// <param name="databaseName">The case-sensitive database name.</param>
+    /// <param name="cancellationToken">Cancels the gateway operation.</param>
+    /// <returns>The updated durable Localhost catalog.</returns>
+    public async Task<IReadOnlyList<KustoLocalDatabaseInfo>> CreateLocalDatabaseAsync(
+        string databaseName,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        Guid operationId = Guid.NewGuid();
+        KustoGatewayLocalDatabaseRequest request = KustoGatewayMapper.ToGatewayLocalDatabaseRequest(
+            operationId,
+            databaseName);
+        KustoGatewayLocalCatalogResponse response = await SendOperationAsync(
+            KustoGatewayRoutes.LocalDatabase,
+            operationId,
+            request,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalDatabaseRequest,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalCatalogResponse,
+            cancellationToken).ConfigureAwait(false);
+        return KustoGatewayMapper.ToDomainLocalCatalog(response);
+    }
+
+    /// <summary>
+    /// Deletes one database in the authenticated user's Localhost workspace.
+    /// </summary>
+    /// <param name="databaseName">The case-sensitive database name.</param>
+    /// <param name="cancellationToken">Cancels the gateway operation.</param>
+    /// <returns>The updated durable Localhost catalog.</returns>
+    public async Task<IReadOnlyList<KustoLocalDatabaseInfo>> DeleteLocalDatabaseAsync(
+        string databaseName,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        Guid operationId = Guid.NewGuid();
+        KustoGatewayLocalDatabaseRequest request = KustoGatewayMapper.ToGatewayLocalDatabaseRequest(
+            operationId,
+            databaseName);
+        KustoGatewayLocalCatalogResponse response = await SendOperationAsync(
+            KustoGatewayRoutes.LocalDatabase,
+            operationId,
+            request,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalDatabaseRequest,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalCatalogResponse,
+            cancellationToken,
+            HttpMethod.Delete).ConfigureAwait(false);
+        return KustoGatewayMapper.ToDomainLocalCatalog(response);
+    }
+
+    /// <summary>
+    /// Deletes one table in the authenticated user's Localhost workspace.
+    /// </summary>
+    /// <param name="databaseName">The case-sensitive database name.</param>
+    /// <param name="tableName">The case-sensitive table name.</param>
+    /// <param name="cancellationToken">Cancels the gateway operation.</param>
+    /// <returns>The updated durable Localhost catalog.</returns>
+    public async Task<IReadOnlyList<KustoLocalDatabaseInfo>> DeleteLocalTableAsync(
+        string databaseName,
+        string tableName,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        Guid operationId = Guid.NewGuid();
+        KustoGatewayLocalTableRequest request = KustoGatewayMapper.ToGatewayLocalTableRequest(
+            operationId,
+            databaseName,
+            tableName);
+        KustoGatewayLocalCatalogResponse response = await SendOperationAsync(
+            KustoGatewayRoutes.LocalTable,
+            operationId,
+            request,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalTableRequest,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalCatalogResponse,
+            cancellationToken,
+            HttpMethod.Delete).ConfigureAwait(false);
+        return KustoGatewayMapper.ToDomainLocalCatalog(response);
+    }
+
+    /// <summary>
+    /// Executes one query in the authenticated user's Localhost workspace.
+    /// </summary>
+    /// <param name="request">The local database and KQL query.</param>
+    /// <param name="cancellationToken">Cancels the gateway operation.</param>
+    /// <returns>The materialized query result.</returns>
+    public async Task<KustoQueryResult> ExecuteLocalAsync(
+        KustoLocalQueryRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        Guid operationId = Guid.NewGuid();
+        KustoGatewayLocalQueryRequest gatewayRequest = KustoGatewayMapper.ToGatewayLocalQueryRequest(
+            operationId,
+            request);
+        KustoGatewayQueryResponse response = await SendOperationAsync(
+            KustoGatewayRoutes.LocalQuery,
+            operationId,
+            gatewayRequest,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalQueryRequest,
+            KustoGatewayJsonContext.Default.KustoGatewayQueryResponse,
+            cancellationToken).ConfigureAwait(false);
+        return KustoGatewayMapper.ToDomainResult(response);
+    }
+
+    /// <summary>
+    /// Gets the authenticated user's durable Localhost catalog.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the gateway request.</param>
+    /// <returns>The durable Localhost databases.</returns>
+    public async Task<IReadOnlyList<KustoLocalDatabaseInfo>> GetLocalDatabasesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        KustoGatewayLocalCatalogResponse response = await GetAsync(
+            KustoGatewayRoutes.LocalCatalog,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalCatalogResponse,
+            cancellationToken).ConfigureAwait(false);
+        return KustoGatewayMapper.ToDomainLocalCatalog(response);
+    }
+
+    /// <summary>
+    /// Streams one data source directly into the authenticated user's Localhost workspace.
+    /// </summary>
+    /// <param name="source">The readable source stream.</param>
+    /// <param name="request">The destination and format options.</param>
+    /// <param name="cancellationToken">Cancels upload and import.</param>
+    /// <returns>The imported durable table metadata.</returns>
+    public async Task<KustoLocalTableInfo> ImportLocalAsync(
+        Stream source,
+        KustoLocalImportRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(request);
+        Guid operationId = Guid.NewGuid();
+        string route = string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{KustoGatewayRoutes.LocalImport}?operationId={operationId:D}&databaseName={Uri.EscapeDataString(request.DatabaseName)}&tableName={Uri.EscapeDataString(request.TableName)}&format={request.Format}");
+        KustoGatewayLocalImportResponse response = await SendStreamOperationAsync(
+            route,
+            operationId,
+            source,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalImportResponse,
+            cancellationToken).ConfigureAwait(false);
+        return KustoGatewayMapper.ToDomainLocalImportResponse(response);
     }
 
     /// <summary>
@@ -230,10 +439,13 @@ public sealed class KustoGatewayClient : IKustoCatalogService, IKustoGraphQueryS
         disposed = true;
     }
 
-    private static ByteArrayContent CreateJsonContent<T>(T value, JsonTypeInfo<T> typeInfo)
+    private static ByteArrayContent CreateJsonContent<T>(
+        T value,
+        JsonTypeInfo<T> typeInfo,
+        int maximumRequestByteCount = KustoGatewayRoutes.MaximumRequestByteCount)
     {
         byte[] contentBytes = JsonSerializer.SerializeToUtf8Bytes(value, typeInfo);
-        if (contentBytes.Length > KustoGatewayRoutes.MaximumRequestByteCount)
+        if (contentBytes.Length > maximumRequestByteCount)
         {
             throw new InvalidOperationException("The gateway request exceeds the configured size limit.");
         }
@@ -425,6 +637,38 @@ public sealed class KustoGatewayClient : IKustoCatalogService, IKustoGraphQueryS
         TRequest value,
         JsonTypeInfo<TRequest> requestTypeInfo,
         JsonTypeInfo<TResponse> responseTypeInfo,
+        CancellationToken cancellationToken,
+        HttpMethod? method = null,
+        int maximumRequestByteCount = KustoGatewayRoutes.MaximumRequestByteCount)
+        where TResponse : class
+    {
+        KustoGatewaySessionResponse currentSession = await GetSessionAsync(cancellationToken)
+            .ConfigureAwait(false);
+        using HttpRequestMessage request = new(method ?? HttpMethod.Post, route)
+        {
+            Content = CreateJsonContent(value, requestTypeInfo, maximumRequestByteCount),
+        };
+        request.Headers.Add(KustoGatewayRoutes.AntiforgeryHeaderName, currentSession.AntiforgeryToken);
+
+        try
+        {
+            using HttpResponseMessage response = await httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+            return await ReadResponseAsync(response, responseTypeInfo, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await TryCancelOperationAsync(operationId, currentSession.AntiforgeryToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task<TResponse> SendStreamOperationAsync<TResponse>(
+        string route,
+        Guid operationId,
+        Stream source,
+        JsonTypeInfo<TResponse> responseTypeInfo,
         CancellationToken cancellationToken)
         where TResponse : class
     {
@@ -432,10 +676,9 @@ public sealed class KustoGatewayClient : IKustoCatalogService, IKustoGraphQueryS
             .ConfigureAwait(false);
         using HttpRequestMessage request = new(HttpMethod.Post, route)
         {
-            Content = CreateJsonContent(value, requestTypeInfo),
+            Content = new StreamContent(source),
         };
         request.Headers.Add(KustoGatewayRoutes.AntiforgeryHeaderName, currentSession.AntiforgeryToken);
-
         try
         {
             using HttpResponseMessage response = await httpClient

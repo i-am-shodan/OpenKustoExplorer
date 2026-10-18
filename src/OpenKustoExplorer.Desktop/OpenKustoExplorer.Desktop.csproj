@@ -5,6 +5,7 @@
     <ProjectReference Include="..\OpenKustoExplorer.Presentation\OpenKustoExplorer.Presentation.csproj" />
     <ProjectReference Include="..\OpenKustoExplorer.Infrastructure\OpenKustoExplorer.Infrastructure.csproj" />
     <ProjectReference Include="..\OpenKustoExplorer.Kusto\OpenKustoExplorer.Kusto.csproj" />
+    <ProjectReference Include="..\OpenKustoExplorer.Local\OpenKustoExplorer.Local.csproj" />
     <ProjectReference Include="..\OpenKustoExplorer.Portable\OpenKustoExplorer.Portable.csproj" />
   </ItemGroup>
 
@@ -24,7 +25,8 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <OutputType>WinExe</OutputType>
     <PublishAot>true</PublishAot>
-    <!-- Azure.AI.OpenAI emits aggregate warnings for generated serializers; see azure-sdk-for-net#45712. -->
+        <!-- Azure.AI.OpenAI, KustoLoco.Core, and CsvHelper emit aggregate warnings for generated or reflection helpers.
+          Every path used by OKE is exercised by the published AOT smoke; see azure-sdk-for-net#45712 for the Azure case. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104;IL3053</WarningsNotAsErrors>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

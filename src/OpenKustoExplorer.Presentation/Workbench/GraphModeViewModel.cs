@@ -72,6 +72,8 @@ public sealed class GraphModeViewModel : ObservableObject
     private bool suppressSelectionSynchronization;
     private GraphViewport? sourceViewport;
     private GraphViewport? visibleViewport;
+    private int overviewEntityLimit = MaximumViewportEntityCount;
+    private int overviewRelationshipLimit = MaximumViewportRelationshipCount;
     private int viewportEntityLimit = MaximumViewportEntityCount;
     private int viewportRelationshipLimit = MaximumViewportRelationshipCount;
 
@@ -1462,6 +1464,8 @@ public sealed class GraphModeViewModel : ObservableObject
                 if (previousSnapshot is GraphSnapshot snapshot && snapshot != value?.Snapshot)
                 {
                     ResetRouteStart();
+                    overviewEntityLimit = MaximumViewportEntityCount;
+                    overviewRelationshipLimit = MaximumViewportRelationshipCount;
                 }
 
                 OnPropertyChanged(nameof(IsEmpty));
@@ -1531,9 +1535,9 @@ public sealed class GraphModeViewModel : ObservableObject
         return $"{count:N0} {noun}";
     }
 
-    private static int GetFullViewportLimit(long count)
+    private static int GetOverviewLimit(long count, int maximum)
     {
-        return (int)Math.Clamp(count, 1, int.MaxValue);
+        return (int)Math.Clamp(count, 1, maximum);
     }
 
     private static GraphViewport? ReplaceEntitySummary(GraphViewport? viewport, GraphEntitySummary updated)
@@ -1943,8 +1947,8 @@ public sealed class GraphModeViewModel : ObservableObject
             StatusText = "Preparing graph layout";
             await UpdateViewportAsync(
                 null,
-                GetFullViewportLimit(currentState.EntityCount),
-                GetFullViewportLimit(currentState.RelationshipCount),
+                GetOverviewLimit(currentState.EntityCount, overviewEntityLimit),
+                GetOverviewLimit(currentState.RelationshipCount, overviewRelationshipLimit),
                 cancellationToken);
             StatusText = CreateViewportStatus();
         }
@@ -2104,7 +2108,7 @@ public sealed class GraphModeViewModel : ObservableObject
 
         if (visibleViewport is GraphViewport viewport)
         {
-            Layout = await layoutService.LayoutAsync(viewport, cancellationToken);
+            Layout = await layoutService.LayoutAsync(GetDisplayedSnapshot(), viewport, cancellationToken);
         }
 
         for (int index = 0; index < SearchResults.Count; index++)
@@ -2624,7 +2628,7 @@ public sealed class GraphModeViewModel : ObservableObject
         bool preserveSelection,
         CancellationToken cancellationToken)
     {
-        GraphLayout nextLayout = await layoutService.LayoutAsync(viewport, cancellationToken);
+        GraphLayout nextLayout = await layoutService.LayoutAsync(GetDisplayedSnapshot(), viewport, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         sourceViewport = viewport;
         visibleViewport = viewport;
@@ -2894,7 +2898,7 @@ public sealed class GraphModeViewModel : ObservableObject
                 isTruncated);
             visibleViewport = filteredViewport;
             HasViewFilters = true;
-            Layout = await layoutService.LayoutAsync(filteredViewport, cancellationToken);
+            Layout = await layoutService.LayoutAsync(GetDisplayedSnapshot(), filteredViewport, cancellationToken);
             GraphEntityKey[] retainedSelection = SelectedEntities
                 .Where(retainedEntities.Contains)
                 .ToArray();
@@ -2909,7 +2913,7 @@ public sealed class GraphModeViewModel : ObservableObject
         if (sourceViewport is GraphViewport unfilteredViewport)
         {
             visibleViewport = unfilteredViewport;
-            Layout = await layoutService.LayoutAsync(unfilteredViewport, cancellationToken);
+            Layout = await layoutService.LayoutAsync(GetDisplayedSnapshot(), unfilteredViewport, cancellationToken);
             HasViewFilters = false;
             StatusText = CreateViewportStatus();
             NotifyViewportVisibilityChanged();
@@ -2930,8 +2934,8 @@ public sealed class GraphModeViewModel : ObservableObject
         if (State is GraphStateSummary currentState)
         {
             await LoadOverviewAsync(
-                GetFullViewportLimit(currentState.EntityCount),
-                GetFullViewportLimit(currentState.RelationshipCount),
+                GetOverviewLimit(currentState.EntityCount, overviewEntityLimit),
+                GetOverviewLimit(currentState.RelationshipCount, overviewRelationshipLimit),
                 "Loading graph overview",
                 cancellationToken);
         }
@@ -2953,6 +2957,8 @@ public sealed class GraphModeViewModel : ObservableObject
                 maximumEntityCount,
                 maximumRelationshipCount,
                 cancellationToken);
+            overviewEntityLimit = maximumEntityCount;
+            overviewRelationshipLimit = maximumRelationshipCount;
             StatusText = CreateViewportStatus();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsAotCompatible>false</IsAotCompatible>
+    <RoslynToolsPath>$(MSBuildBinPath)/DotnetTools/dotnet-format</RoslynToolsPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.Metrics" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
+    <Reference Include="$(RoslynToolsPath)/*.dll" Exclude="$(RoslynToolsPath)/dotnet-format.dll" />
+    <Reference Include="$(RoslynToolsPath)/BuildHost-netcore/Microsoft.Build.Locator.dll" />
+    <Reference Include="$(PkgMicrosoft_CodeAnalysis_Metrics)/Metrics/Microsoft.CodeAnalysis.AnalyzerUtilities.dll" />
+    <Content Include="$(RoslynToolsPath)/BuildHost-netcore/**/*" Link="BuildHost-netcore/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="VerifyMetricsSdk" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(RoslynToolsPath)/Microsoft.CodeAnalysis.Workspaces.MSBuild.dll')" Text="Code metrics requires the dotnet-format workspace bundled with the pinned .NET SDK." />
+  </Target>
+</Project>

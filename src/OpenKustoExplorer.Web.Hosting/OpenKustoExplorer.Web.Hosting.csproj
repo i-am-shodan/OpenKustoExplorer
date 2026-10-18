@@ -5,6 +5,8 @@
     <PackageReference Include="Microsoft.Identity.Client" />
     <PackageReference Include="Microsoft.Identity.Web" />
     <ProjectReference Include="..\OpenKustoExplorer.Kusto\OpenKustoExplorer.Kusto.csproj" />
+    <ProjectReference Include="..\OpenKustoExplorer.Local\OpenKustoExplorer.Local.csproj" />
+    <ProjectReference Include="..\OpenKustoExplorer.Portable\OpenKustoExplorer.Portable.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -15,11 +17,13 @@
     <Compile Include="..\OpenKustoExplorer.Web\Authentication\LocalDevelopmentWebSignOutService.cs" Link="Authentication\LocalDevelopmentWebSignOutService.cs" />
     <Compile Include="..\OpenKustoExplorer.Web\Kusto\IHostAddressResolver.cs" Link="Kusto\IHostAddressResolver.cs" />
     <Compile Include="..\OpenKustoExplorer.Web\Kusto\KustoGatewayEndpoints.cs" Link="Kusto\KustoGatewayEndpoints.cs" />
+    <Compile Include="..\OpenKustoExplorer.Web\Kusto\KustoRecordingGatewayEndpoints.cs" Link="Kusto\KustoRecordingGatewayEndpoints.cs" />
     <Compile Include="..\OpenKustoExplorer.Web\Kusto\KustoOperationRegistry.cs" Link="Kusto\KustoOperationRegistry.cs" />
     <Compile Include="..\OpenKustoExplorer.Web\Kusto\LocalDevelopmentKustoAccessTokenProvider.cs" Link="Kusto\LocalDevelopmentKustoAccessTokenProvider.cs" />
     <Compile Include="..\OpenKustoExplorer.Web\Kusto\PublicAdxEndpointPolicy.cs" Link="Kusto\PublicAdxEndpointPolicy.cs" />
     <Compile Include="..\OpenKustoExplorer.Web\Kusto\SystemHostAddressResolver.cs" Link="Kusto\SystemHostAddressResolver.cs" />
     <Compile Include="..\OpenKustoExplorer.Web\Kusto\WebKustoAccessTokenProvider.cs" Link="Kusto\WebKustoAccessTokenProvider.cs" />
+    <Compile Include="..\OpenKustoExplorer.Web\Kusto\WebLocalhostWorkspaceRegistry.cs" Link="Kusto\WebLocalhostWorkspaceRegistry.cs" />
   </ItemGroup>
 
   <PropertyGroup>

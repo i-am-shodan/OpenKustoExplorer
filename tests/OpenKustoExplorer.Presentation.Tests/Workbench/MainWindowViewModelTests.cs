@@ -8,12 +8,12 @@ using OpenKustoExplorer.Application.Documents;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Graphs;
 using OpenKustoExplorer.Application.Language;
+using OpenKustoExplorer.Application.Local;
 using OpenKustoExplorer.Application.Sessions;
 using OpenKustoExplorer.Desktop.Editor;
 using OpenKustoExplorer.Domain.Schema;
 using OpenKustoExplorer.Graph;
 using OpenKustoExplorer.Graph.Query;
-using OpenKustoExplorer.Infrastructure.Sessions;
 using OpenKustoExplorer.Portable.Sessions;
 using OpenKustoExplorer.Presentation.Workbench;
 
@@ -22,7 +22,7 @@ namespace OpenKustoExplorer.Presentation.Tests.Workbench;
 /// <summary>
 /// Verifies the initial workbench state and language-analysis presentation behavior.
 /// </summary>
-public sealed class MainWindowViewModelTests
+public sealed partial class MainWindowViewModelTests
 {
     private const string WebChainEmail = "brenda_burnett@envolvelabs.com";
     private const string WebChainHost = "2E2U-MACHINE";
@@ -932,6 +932,68 @@ public sealed class MainWindowViewModelTests
     }
 
     /// <summary>
+    /// Verifies automation deletion preserves the schedule until explicitly confirmed.
+    /// </summary>
+    /// <param name="confirm">Whether to confirm rather than cancel deletion.</param>
+    /// <returns>A task that completes after any confirmed deletion is saved.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AutomationDeletionRequiresConfirmation(bool confirm)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        StubKustoAutomationStore automationStore = new()
+        {
+            Catalog = new KustoAutomationCatalog(
+            [
+                new KustoAutomation(
+                    Guid.NewGuid(),
+                    "Monitor",
+                    new Uri("https://adx.contoso.com"),
+                    "ContosoDatabase",
+                    "ContosoTable | count",
+                    TimeSpan.FromMinutes(5),
+                    now,
+                    now.AddMinutes(5),
+                    null,
+                    true,
+                    []),
+            ]),
+        };
+        using MainWindowViewModel viewModel = CreateViewModel(automationStore: automationStore);
+        KustoAutomationViewModel automation = Assert.Single(viewModel.Automations);
+
+        Assert.False(viewModel.ConfirmDeleteAutomationCommand.CanExecute(null));
+        automation.DeleteCommand.Execute(null);
+
+        Assert.True(viewModel.IsDeleteAutomationOpen);
+        Assert.Equal("Monitor", viewModel.DeleteAutomationName);
+        Assert.Same(automation, Assert.Single(viewModel.Automations));
+        Assert.False(automationStore.SaveAttempted.Task.IsCompleted);
+        Assert.True(viewModel.ConfirmDeleteAutomationCommand.CanExecute(null));
+
+        if (confirm)
+        {
+            viewModel.ConfirmDeleteAutomationCommand.Execute(null);
+            await automationStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Empty(viewModel.Automations);
+            Assert.Null(viewModel.SelectedAutomation);
+        }
+        else
+        {
+            viewModel.CloseDeleteAutomationCommand.Execute(null);
+            Assert.Same(automation, Assert.Single(viewModel.Automations));
+            Assert.False(automationStore.SaveAttempted.Task.IsCompleted);
+        }
+
+        Assert.False(viewModel.IsDeleteAutomationOpen);
+        Assert.Empty(viewModel.DeleteAutomationName);
+        Assert.False(viewModel.ConfirmDeleteAutomationCommand.CanExecute(null));
+        viewModel.ConfirmDeleteAutomationCommand.Execute(null);
+        Assert.Equal(confirm ? 0 : 1, viewModel.Automations.Count);
+    }
+
+    /// <summary>
     /// Verifies every catalog save failure remains visible until all latest snapshots are durably retried.
     /// </summary>
     /// <returns>A task that completes after all catalog retries succeed.</returns>
@@ -976,6 +1038,7 @@ public sealed class MainWindowViewModelTests
         Assert.Single(viewModel.Clusters).RemoveCommand.Execute(null);
         viewModel.Dashboard.AddDashboard("Operations");
         Assert.Single(viewModel.Automations).DeleteCommand.Execute(null);
+        viewModel.ConfirmDeleteAutomationCommand.Execute(null);
         await Task.WhenAll(
             connectionStore.SaveAttempted.Task,
             dashboardStore.SaveAttempted.Task,
@@ -1029,6 +1092,33 @@ public sealed class MainWindowViewModelTests
 
         Assert.Equal(secondId, viewModel.SelectedDocument!.Id);
         Assert.Equal(14, viewModel.CaretPosition);
+        Assert.Empty(viewModel.TabSearchText);
+        Assert.False(viewModel.IsTabSearchOpen);
+    }
+
+    /// <summary>
+    /// Verifies the compatibility API forwards feature-owned state, commands, and binding notifications.
+    /// </summary>
+    [Fact]
+    public void TabSearchCompatibilityPropertiesForwardFeatureNotifications()
+    {
+        using MainWindowViewModel viewModel = CreateViewModel();
+        List<string?> notifications = [];
+        viewModel.PropertyChanged += (_, eventArguments) => notifications.Add(eventArguments.PropertyName);
+
+        viewModel.TabSearch.SearchText = "StormEvents";
+
+        Assert.Equal("StormEvents", viewModel.TabSearchText);
+        Assert.Same(viewModel.TabSearch.Results, viewModel.TabSearchResults);
+        Assert.Same(viewModel.TabSearch.SelectResultCommand, viewModel.SelectTabSearchResultCommand);
+        Assert.Same(viewModel.TabSearch.CloseCommand, viewModel.CloseTabSearchCommand);
+        Assert.Contains(nameof(MainWindowViewModel.TabSearchText), notifications);
+        Assert.Contains(nameof(MainWindowViewModel.IsTabSearchOpen), notifications);
+        Assert.Contains(nameof(MainWindowViewModel.TabSearchSummary), notifications);
+        Assert.Contains(nameof(MainWindowViewModel.HasTabSearchResults), notifications);
+
+        viewModel.CloseTabSearchCommand.Execute(null);
+
         Assert.Empty(viewModel.TabSearchText);
         Assert.False(viewModel.IsTabSearchOpen);
     }
@@ -1093,6 +1183,409 @@ public sealed class MainWindowViewModelTests
     }
 
     /// <summary>
+    /// Verifies an injected durable Localhost catalog becomes the active target and executes locally.
+    /// </summary>
+    /// <returns>A task that completes after local query execution.</returns>
+    [Fact]
+    public async Task RunQueryCommandUsesLocalhostServiceForLocalTarget()
+    {
+        StubKustoQueryService remoteQueryService = new();
+        StubKustoLocalWorkspaceService localWorkspaceService = new()
+        {
+            Result = new KustoQueryResult(
+                [new KustoResultTable(
+                    "PrimaryResult",
+                    [new KustoResultColumn("Count", "long")],
+                    [new KustoResultRow(["3"])])],
+                TimeSpan.FromMilliseconds(4)),
+        };
+        MainWindowViewModel viewModel = CreateViewModel(
+            queryService: remoteQueryService,
+            localWorkspaceService: localWorkspaceService);
+
+        await viewModel.RunQueryCommand.ExecuteAsync(null);
+
+        Assert.Equal(KustoDataSourceTarget.LocalhostClusterName, viewModel.ClusterName);
+        Assert.Equal("Scratch", viewModel.DatabaseName);
+        Assert.Equal(KustoDataSourceKind.Localhost, viewModel.SelectedDocument?.Target?.Kind);
+        Assert.Equal("Scratch", localWorkspaceService.Request?.DatabaseName);
+        Assert.Equal(0, remoteQueryService.ExecuteCount);
+        Assert.Equal("3", Assert.Single(viewModel.ResultRows).Cells[0].Text);
+        Assert.Equal("Localhost", viewModel.ConnectionStatusText);
+    }
+
+    /// <summary>
+    /// Verifies an active investigation records Localhost query provenance and its retained result.
+    /// </summary>
+    /// <returns>A task that completes after the investigation is stopped.</returns>
+    [Fact]
+    public async Task RunQueryCommandRecordsLocalhostResult()
+    {
+        MemoryRecordedSessionMetadataPersistence snapshotStore = new();
+        using KustoRecordedSessionMetadataStore recordedSessionStore = await KustoRecordedSessionMetadataStore
+            .CreateAsync(snapshotStore);
+        StubKustoLocalWorkspaceService localWorkspaceService = new()
+        {
+            Result = new KustoQueryResult(
+                [new KustoResultTable(
+                    "PrimaryResult",
+                    [new KustoResultColumn("Count", "long")],
+                    [new KustoResultRow(["3"])])],
+                TimeSpan.FromMilliseconds(4)),
+        };
+        MainWindowViewModel viewModel = CreateViewModel(
+            localWorkspaceService: localWorkspaceService,
+            recordedSessionStore: recordedSessionStore,
+            predicateInterestExtractor: new KustoPredicateInterestExtractor(),
+            recordedRelationExtractor: new KustoRecordedRelationExtractor(),
+            recordedChainSearcher: new KustoRecordedChainSearcher(recordedSessionStore),
+            recordedRelationPlanner: new KustoRecordedRelationPlanner(),
+            recordedChainGenerator: new KustoRecordedChainQueryGenerator());
+        await viewModel.Recording.OpenRecordingCommand.ExecuteAsync(null);
+        viewModel.Recording.NewSessionName = "Local investigation";
+        await viewModel.Recording.StartRecordingCommand.ExecuteAsync(null);
+
+        await viewModel.RunQueryCommand.ExecuteAsync(null);
+        await viewModel.Recording.StopRecordingCommand.ExecuteAsync(null);
+
+        KustoRecordedSessionSummary summary = Assert.Single(await recordedSessionStore.GetSessionsAsync());
+        KustoRecordedExecution execution = Assert.Single(
+            Assert.IsType<KustoRecordedSession>(await recordedSessionStore.GetSessionAsync(summary.Id)).Executions);
+        Assert.Equal(KustoDataSourceKind.Localhost, execution.Target.Kind);
+        Assert.Equal("Scratch", execution.DatabaseName);
+        Assert.Equal("3", Assert.Single(Assert.Single(execution.Result!.Tables).Rows).Values[0]);
+    }
+
+    /// <summary>
+    /// Verifies a mixed query on a Localhost target uses the federation service instead of either direct executor.
+    /// </summary>
+    /// <returns>A task that completes after federated query execution.</returns>
+    [Fact]
+    public async Task RunQueryCommandUsesFederationForMixedLocalhostQuery()
+    {
+        StubKustoQueryService remoteQueryService = new();
+        StubKustoLocalWorkspaceService localWorkspaceService = new();
+        StubKustoFederatedQueryService federatedQueryService = new()
+        {
+            Result = new KustoQueryResult(
+                [new KustoResultTable(
+                    "PrimaryResult",
+                    [new KustoResultColumn("Value", "string")],
+                    [new KustoResultRow(["combined"])])],
+                TimeSpan.FromMilliseconds(9)),
+        };
+        MainWindowViewModel viewModel = CreateViewModel(
+            queryService: remoteQueryService,
+            localWorkspaceService: localWorkspaceService,
+            federatedQueryService: federatedQueryService);
+
+        await viewModel.RunQueryCommand.ExecuteAsync(null);
+
+        Assert.Equal("Scratch", federatedQueryService.LocalDatabaseName);
+        Assert.Null(localWorkspaceService.Request);
+        Assert.Equal(0, remoteQueryService.ExecuteCount);
+        Assert.Equal("combined", Assert.Single(viewModel.ResultRows).Cells[0].Text);
+        Assert.Contains("Federated query completed", viewModel.StatusText, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Verifies declared typed parameters populate sharding configuration and the combined result is rendered.
+    /// </summary>
+    /// <returns>A task that completes after the configured shards execute.</returns>
+    [Fact]
+    public async Task RunShardedQueryCommandUsesDiscoveredTypedDimension()
+    {
+        using KustoRecordedSessionMetadataStore recordedSessionStore = await KustoRecordedSessionMetadataStore
+            .CreateAsync(new MemoryRecordedSessionMetadataPersistence());
+        StubKustoLanguageService languageService = new()
+        {
+            DeclaredParameters = [new KustoDeclaredQueryParameter("region", "string")],
+        };
+        StubKustoShardedQueryService shardedQueryService = new()
+        {
+            Result = new KustoShardedQueryResult(
+                2,
+                2,
+                new KustoQueryResult(
+                    [new KustoResultTable(
+                        "PrimaryResult",
+                        [new KustoResultColumn("Region", "string")],
+                        [new KustoResultRow(["west"]), new KustoResultRow(["east"])])],
+                    TimeSpan.FromMilliseconds(12))),
+        };
+        MainWindowViewModel viewModel = CreateViewModel(
+            languageService: languageService,
+            shardedQueryService: shardedQueryService,
+            recordedSessionStore: recordedSessionStore,
+            predicateInterestExtractor: new KustoPredicateInterestExtractor(),
+            recordedRelationExtractor: new KustoRecordedRelationExtractor(),
+            recordedChainSearcher: new KustoRecordedChainSearcher(recordedSessionStore),
+            recordedRelationPlanner: new KustoRecordedRelationPlanner(),
+            recordedChainGenerator: new KustoRecordedChainQueryGenerator());
+        await viewModel.Recording.OpenRecordingCommand.ExecuteAsync(null);
+        viewModel.Recording.NewSessionName = "Sharded investigation";
+        await viewModel.Recording.StartRecordingCommand.ExecuteAsync(null);
+
+        viewModel.OpenShardQueryCommand.Execute(null);
+        KustoShardValueDimensionViewModel dimension = Assert.Single(viewModel.ShardConfiguration.ValueDimensions);
+        dimension.ValuesText = "'west'\n'east'";
+        await viewModel.RunShardedQueryCommand.ExecuteAsync(null);
+        await viewModel.Recording.StopRecordingCommand.ExecuteAsync(null);
+
+        Assert.NotNull(shardedQueryService.Request);
+        Assert.Equal(2, shardedQueryService.Request.ShardCount);
+        Assert.Equal(["west", "east"], viewModel.ResultRows.Select(row => row.Cells[0].Text));
+        Assert.False(viewModel.IsShardQueryOpen);
+        Assert.Contains("2 shards", viewModel.StatusText, StringComparison.Ordinal);
+        KustoRecordedSessionSummary summary = Assert.Single(await recordedSessionStore.GetSessionsAsync());
+        KustoRecordedExecution execution = Assert.Single(
+            Assert.IsType<KustoRecordedSession>(await recordedSessionStore.GetSessionAsync(summary.Id)).Executions);
+        Assert.Equal(2, Assert.Single(execution.Result!.Tables).Rows.Count);
+    }
+
+    /// <summary>
+    /// Verifies Shard and Import opens the shard dialog with Localhost persistence enabled.
+    /// </summary>
+    [Fact]
+    public void OpenShardAndImportQueryPreconfiguresPersistence()
+    {
+        StubKustoLanguageService languageService = new()
+        {
+            DeclaredParameters = [new KustoDeclaredQueryParameter("region", "string")],
+        };
+        MainWindowViewModel viewModel = CreateViewModel(
+            languageService: languageService,
+            shardedQueryService: new StubKustoShardedQueryService());
+
+        viewModel.OpenShardAndImportQueryCommand.Execute(null);
+
+        Assert.True(viewModel.IsShardQueryOpen);
+        Assert.True(viewModel.ShardConfiguration.PersistToLocalhost);
+        Assert.Equal("Scratch", viewModel.ShardConfiguration.DestinationDatabaseName);
+    }
+
+    /// <summary>
+    /// Verifies late query completion never overwrites another tab's retained output.
+    /// </summary>
+    /// <param name="outcome">The completion or document-lifecycle event under test.</param>
+    /// <returns>A task that completes after the original execution has finished.</returns>
+    [Theory]
+    [InlineData("success")]
+    [InlineData("failure")]
+    [InlineData("cancellation")]
+    [InlineData("closed")]
+    public async Task QueryCompletionStaysWithOriginatingDocument(string outcome)
+    {
+        TaskCompletionSource<KustoQueryResult> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        KustoQueryResult originalResult = new(
+            [new KustoResultTable("PrimaryResult", [new KustoResultColumn("Value", "long")], [new KustoResultRow(["1"])])],
+            TimeSpan.FromMilliseconds(1));
+        KustoQueryResult otherResult = new(
+            [new KustoResultTable("PrimaryResult", [new KustoResultColumn("Value", "long")], [new KustoResultRow(["2"])])],
+            TimeSpan.FromMilliseconds(1));
+        StubKustoQueryService service = new()
+        {
+            Handler = (request, token) => request.QueryText.Contains("Deferred", StringComparison.Ordinal)
+                ? pending.Task.WaitAsync(token)
+                : Task.FromResult(otherResult),
+        };
+        using MainWindowViewModel viewModel = CreateViewModel(queryService: service);
+        KustoDocumentViewModel original = viewModel.SelectedDocument!;
+        viewModel.QueryText = "print Deferred=1";
+        viewModel.NewQueryCommand.Execute(null);
+        KustoDocumentViewModel other = viewModel.SelectedDocument!;
+        viewModel.QueryText = "print Value=2";
+        await viewModel.RunQueryCommand.ExecuteAsync(null);
+        viewModel.SelectedDocument = original;
+
+        Task execution = viewModel.RunQueryCommand.ExecuteAsync(null);
+        Assert.True(viewModel.IsRunningQuery);
+        viewModel.SelectedDocument = other;
+        if (outcome == "closed")
+        {
+            original.CloseCommand.Execute(null);
+        }
+
+        if (outcome == "failure")
+        {
+            pending.SetException(new HttpRequestException("Deferred failure"));
+        }
+        else if (outcome == "cancellation")
+        {
+            viewModel.RunQueryCommand.Cancel();
+        }
+        else
+        {
+            pending.SetResult(originalResult);
+        }
+
+        await execution;
+
+        Assert.Same(other, viewModel.SelectedDocument);
+        Assert.Equal("2", Assert.Single(viewModel.ResultRows).Cells[0].Text);
+        Assert.False(viewModel.HasQueryError);
+        Assert.Contains("print Value=2", viewModel.CreateQueryClipboardText(), StringComparison.Ordinal);
+        if (outcome == "closed")
+        {
+            Assert.DoesNotContain(original, viewModel.Documents);
+            return;
+        }
+
+        viewModel.SelectedDocument = original;
+        if (outcome == "success")
+        {
+            Assert.Equal("1", Assert.Single(viewModel.ResultRows).Cells[0].Text);
+            Assert.Contains("print Deferred=1", viewModel.CreateQueryClipboardText(), StringComparison.Ordinal);
+        }
+        else if (outcome == "failure")
+        {
+            Assert.Equal("Deferred failure", viewModel.QueryErrorText);
+            Assert.Empty(viewModel.ResultRows);
+        }
+        else
+        {
+            Assert.Contains("canceled", viewModel.ResultSummary, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(viewModel.ResultRows);
+        }
+    }
+
+    /// <summary>
+    /// Verifies background completion preserves another tab's page and starts its own new output on page one.
+    /// </summary>
+    /// <returns>A task that completes after both document page states are restored.</returns>
+    [Fact]
+    public async Task BackgroundQueryCompletionPreservesDocumentPagination()
+    {
+        TaskCompletionSource<KustoQueryResult> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        KustoQueryResult otherResult = new(
+            [new KustoResultTable(
+                "PrimaryResult",
+                [new KustoResultColumn("Value", "long")],
+                Enumerable.Range(1, 125).Select(index => new KustoResultRow([index.ToString(System.Globalization.CultureInfo.InvariantCulture)])))],
+            TimeSpan.Zero);
+        KustoQueryResult originalResult = new(
+            [new KustoResultTable(
+                "PrimaryResult",
+                [new KustoResultColumn("Value", "long")],
+                Enumerable.Range(10_001, 125).Select(index => new KustoResultRow([index.ToString(System.Globalization.CultureInfo.InvariantCulture)])))],
+            TimeSpan.Zero);
+        StubKustoQueryService service = new()
+        {
+            Handler = (request, token) => request.QueryText.Contains("Deferred", StringComparison.Ordinal)
+                ? pending.Task.WaitAsync(token)
+                : Task.FromResult(otherResult),
+        };
+        using MainWindowViewModel viewModel = CreateViewModel(queryService: service);
+        KustoDocumentViewModel original = viewModel.SelectedDocument!;
+        viewModel.QueryText = "print Deferred=1";
+        viewModel.NewQueryCommand.Execute(null);
+        KustoDocumentViewModel other = viewModel.SelectedDocument!;
+        viewModel.QueryText = "print Value=2";
+        await viewModel.RunQueryCommand.ExecuteAsync(null);
+        viewModel.NextResultPageCommand.Execute(null);
+        Assert.Equal("51", viewModel.ResultRows[0].Cells[0].Text);
+        viewModel.SelectedDocument = original;
+
+        Task execution = viewModel.RunQueryCommand.ExecuteAsync(null);
+        viewModel.SelectedDocument = other;
+        pending.SetResult(originalResult);
+        await execution;
+
+        Assert.Equal("51", viewModel.ResultRows[0].Cells[0].Text);
+        viewModel.SelectedDocument = original;
+        Assert.Equal("10001", viewModel.ResultRows[0].Cells[0].Text);
+        viewModel.SelectedDocument = other;
+        Assert.Equal("51", viewModel.ResultRows[0].Cells[0].Text);
+    }
+
+    /// <summary>
+    /// Verifies generated ingest KQL opens a separate targeted tab and is not executed automatically.
+    /// </summary>
+    /// <returns>A task that completes after a source result is materialized.</returns>
+    [Fact]
+    public async Task GenerateIngestCommandCreatesReviewableAdxTab()
+    {
+        StubKustoQueryService queryService = new()
+        {
+            Result = new KustoQueryResult(
+                [new KustoResultTable(
+                    "PrimaryResult",
+                    [new KustoResultColumn("Value", "long")],
+                    [new KustoResultRow(["42"])])],
+                TimeSpan.FromMilliseconds(1)),
+        };
+        MainWindowViewModel viewModel = CreateViewModel(queryService: queryService);
+        await viewModel.RunQueryCommand.ExecuteAsync(null);
+
+        viewModel.OpenIngestCommandCommand.Execute(null);
+        viewModel.IngestDestinationTableName = "ImportedRows";
+        viewModel.IngestCommandMode = KustoIngestCommandMode.Replace;
+        viewModel.GenerateIngestCommandCommand.Execute(null);
+
+        Assert.Equal(1, queryService.ExecuteCount);
+        Assert.False(viewModel.IsIngestCommandOpen);
+        Assert.NotNull(viewModel.SelectedDocument?.ClusterUri);
+        Assert.StartsWith(
+            ".set-or-replace ImportedRows <|",
+            viewModel.SelectedDocument.Text,
+            StringComparison.Ordinal);
+        Assert.Contains("long(42)", viewModel.SelectedDocument.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Verifies selected Localhost databases require confirmation and disappear after durable deletion.
+    /// </summary>
+    /// <returns>A task that completes after the Localhost catalog refreshes.</returns>
+    [Fact]
+    public async Task ConfirmDeleteLocalItemDeletesSelectedDatabase()
+    {
+        StubKustoLocalWorkspaceService localWorkspaceService = new();
+        MainWindowViewModel viewModel = CreateViewModel(localWorkspaceService: localWorkspaceService);
+
+        Assert.True(viewModel.CanDeleteSelectedLocalItem);
+        viewModel.OpenDeleteLocalItemCommand.Execute(null);
+        Assert.True(viewModel.IsDeleteLocalItemOpen);
+        await viewModel.ConfirmDeleteLocalItemCommand.ExecuteAsync(null);
+
+        Assert.Equal("Scratch", localWorkspaceService.DeletedDatabaseName);
+        Assert.False(viewModel.IsDeleteLocalItemOpen);
+        Assert.False(viewModel.CanDeleteSelectedLocalItem);
+    }
+
+    /// <summary>
+    /// Verifies a Localhost table's node-level Remove command opens confirmation and deletes that table.
+    /// </summary>
+    /// <returns>A task that completes after the Localhost schema refreshes.</returns>
+    [Fact]
+    public async Task LocalhostTableRemoveCommandDeletesTable()
+    {
+        StubKustoLocalWorkspaceService localWorkspaceService = new()
+        {
+            InitialTables =
+            [
+                new KustoLocalTableInfo(
+                    "TemporaryRows",
+                    1,
+                    DateTimeOffset.UtcNow,
+                    [new KustoLocalColumnInfo("Value", "long")]),
+            ],
+        };
+        MainWindowViewModel viewModel = CreateViewModel(localWorkspaceService: localWorkspaceService);
+        KustoClusterViewModel localhost = viewModel.Clusters.Single(cluster => cluster.IsLocalhost);
+        SchemaTableViewModel table = Assert.Single(Assert.Single(localhost.Databases).Tables);
+
+        Assert.True(table.CanRemove);
+        table.RemoveCommand.Execute(null);
+
+        Assert.True(viewModel.IsDeleteLocalItemOpen);
+        Assert.Equal("Delete table TemporaryRows?", viewModel.DeleteLocalItemTitle);
+        await viewModel.ConfirmDeleteLocalItemCommand.ExecuteAsync(null);
+
+        Assert.Equal(("Scratch", "TemporaryRows"), localWorkspaceService.DeletedTable);
+        Assert.Empty(Assert.Single(localhost.Databases).Tables);
+    }
+
+    /// <summary>
     /// Verifies the manual Run command records its selected query target and retained result.
     /// </summary>
     /// <returns>A task that completes after the recording is reloaded.</returns>
@@ -1103,11 +1596,11 @@ public sealed class MainWindowViewModelTests
             Path.GetTempPath(),
             $"OpenKustoExplorer-MainRecording-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directoryPath);
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await KustoRecordedSessionMetadataStore.CreateAsync(
+                new MemoryRecordedSessionMetadataPersistence());
             KustoRecordedChainSearcher searcher = new(store);
             StubKustoCopilotService copilotService = new();
             MainWindowViewModel viewModel = CreateViewModel(
@@ -1132,9 +1625,25 @@ public sealed class MainWindowViewModelTests
             viewModel.Recording.NewSessionName = "Workbench recording";
             await viewModel.Recording.StartRecordingCommand.ExecuteAsync(null);
 
+            Assert.False(viewModel.MarkRecordedCellCommand.CanExecute(null));
+            Assert.False(viewModel.MarkRecordedColumnCommand.CanExecute(null));
+            Assert.False(viewModel.UnmarkRecordedCellCommand.CanExecute(null));
+
             await viewModel.RunQueryCommand.ExecuteAsync(null);
+
+            Assert.False(viewModel.MarkRecordedCellCommand.CanExecute(null));
+            Assert.False(viewModel.MarkRecordedColumnCommand.CanExecute(null));
+            Assert.False(viewModel.UnmarkRecordedCellCommand.CanExecute(null));
+            viewModel.SetResultContext(viewModel.ResultRows[0].Cells[0]);
+            Assert.True(viewModel.MarkRecordedCellCommand.CanExecute(null));
+            Assert.True(viewModel.MarkRecordedColumnCommand.CanExecute(null));
+            Assert.True(viewModel.UnmarkRecordedCellCommand.CanExecute(null));
+
             await viewModel.Recording.StopRecordingCommand.ExecuteAsync(null);
 
+            Assert.False(viewModel.MarkRecordedCellCommand.CanExecute(null));
+            Assert.False(viewModel.MarkRecordedColumnCommand.CanExecute(null));
+            Assert.False(viewModel.UnmarkRecordedCellCommand.CanExecute(null));
             Assert.True(viewModel.IsQueryWorkbenchView);
 
             await viewModel.ShowSessionsCommand.ExecuteAsync(null);
@@ -1190,7 +1699,6 @@ public sealed class MainWindowViewModelTests
         }
         finally
         {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (Directory.Exists(directoryPath))
             {
                 Directory.Delete(directoryPath, true);
@@ -1205,10 +1713,10 @@ public sealed class MainWindowViewModelTests
     [Fact]
     public async Task BrowserRecordedSessionGeneratesUrlToHostQueryAfterReload()
     {
-        MemoryRecordedSessionSnapshotStore snapshotStore = new();
+        MemoryRecordedSessionMetadataPersistence snapshotStore = new();
         KustoDatabaseSchema schema = CreateWebChainSchema();
         await SeedWebChainSessionAsync(snapshotStore, schema);
-        using JsonKustoRecordedSessionStore store = await JsonKustoRecordedSessionStore.CreateAsync(snapshotStore);
+        using KustoRecordedSessionMetadataStore store = await KustoRecordedSessionMetadataStore.CreateAsync(snapshotStore);
         KustoClusterConnection cluster = new(
             new Uri("https://mock.kusto.example/"),
             "Mock cluster",
@@ -1245,10 +1753,10 @@ public sealed class MainWindowViewModelTests
     [Fact]
     public async Task SessionsWorkspaceLoadsOnceUntilExplicitRefresh()
     {
-        MemoryRecordedSessionSnapshotStore snapshotStore = new();
+        MemoryRecordedSessionMetadataPersistence snapshotStore = new();
         KustoDatabaseSchema schema = CreateWebChainSchema();
         await SeedWebChainSessionAsync(snapshotStore, schema);
-        using JsonKustoRecordedSessionStore store = await JsonKustoRecordedSessionStore.CreateAsync(snapshotStore);
+        using KustoRecordedSessionMetadataStore store = await KustoRecordedSessionMetadataStore.CreateAsync(snapshotStore);
         MainWindowViewModel viewModel = CreateViewModel(
             recordedSessionStore: store,
             predicateInterestExtractor: new KustoPredicateInterestExtractor(),
@@ -1300,10 +1808,10 @@ public sealed class MainWindowViewModelTests
     [Fact]
     public async Task BrowserRecordedSessionReportsChainGenerationException()
     {
-        MemoryRecordedSessionSnapshotStore snapshotStore = new();
+        MemoryRecordedSessionMetadataPersistence snapshotStore = new();
         KustoDatabaseSchema schema = CreateWebChainSchema();
         await SeedWebChainSessionAsync(snapshotStore, schema);
-        using JsonKustoRecordedSessionStore store = await JsonKustoRecordedSessionStore.CreateAsync(snapshotStore);
+        using KustoRecordedSessionMetadataStore store = await KustoRecordedSessionMetadataStore.CreateAsync(snapshotStore);
         KustoClusterConnection cluster = new(
             new Uri("https://mock.kusto.example/"),
             "Mock cluster",
@@ -3671,11 +4179,11 @@ public sealed class MainWindowViewModelTests
     }
 
     /// <summary>
-    /// Verifies opening and refreshing a live graph includes every node in its overview.
+    /// Verifies opening, expanding, and refreshing a graph retain bounded overview levels.
     /// </summary>
     /// <returns>A task that completes after the initial load and data refresh.</returns>
     [Fact]
-    public async Task GraphActivityShowsAllNodesAfterOpeningAndAddingData()
+    public async Task GraphActivityKeepsOverviewBoundedAfterOpeningAndAddingData()
     {
         DateTimeOffset updatedAt = new(2026, 7, 27, 8, 0, 0, TimeSpan.Zero);
         GraphEntitySummary[] entities = Enumerable.Range(1, 601)
@@ -3699,8 +4207,15 @@ public sealed class MainWindowViewModelTests
 
         await viewModel.ShowGraphCommand.ExecuteAsync(null);
 
-        Assert.Equal(600, viewModel.Graph.Layout?.Nodes.Count);
-        Assert.Equal(600, graphStore.MaximumViewportEntityCount);
+        Assert.Equal(200, viewModel.Graph.Layout?.Nodes.Count);
+        Assert.Equal(200, graphStore.MaximumViewportEntityCount);
+        Assert.True(viewModel.Graph.CanShowMore);
+
+        await viewModel.Graph.ShowMoreCommand.ExecuteAsync(null);
+
+        Assert.Equal(500, viewModel.Graph.Layout?.Nodes.Count);
+        Assert.Equal(500, graphStore.MaximumViewportEntityCount);
+        Assert.False(viewModel.Graph.CanShowMore);
 
         graphStore.State = new GraphStateSummary(
             graphStore.State.GraphId,
@@ -3716,8 +4231,9 @@ public sealed class MainWindowViewModelTests
 
         await viewModel.Graph.RefreshCommand.ExecuteAsync(null);
 
-        Assert.Equal(601, viewModel.Graph.Layout?.Nodes.Count);
-        Assert.Equal(601, graphStore.MaximumViewportEntityCount);
+        Assert.Equal(500, viewModel.Graph.Layout?.Nodes.Count);
+        Assert.Equal(500, graphStore.MaximumViewportEntityCount);
+        Assert.Equal(101, viewModel.Graph.HiddenEntityCount);
     }
 
     /// <summary>
@@ -3760,11 +4276,11 @@ public sealed class MainWindowViewModelTests
     }
 
     /// <summary>
-    /// Verifies a complete overview is restored after focusing one graph neighborhood.
+    /// Verifies the bounded overview level is restored after focusing one graph neighborhood.
     /// </summary>
     /// <returns>A task that completes after focused navigation and overview restoration.</returns>
     [Fact]
-    public async Task GraphActivityRestoresCompleteOverviewAfterFocusedNavigation()
+    public async Task GraphActivityRestoresBoundedOverviewAfterFocusedNavigation()
     {
         DateTimeOffset updatedAt = new(2026, 7, 24, 8, 0, 0, TimeSpan.Zero);
         GraphEntitySummary[] entities = Enumerable.Range(1, 600)
@@ -3803,11 +4319,11 @@ public sealed class MainWindowViewModelTests
 
         await viewModel.ShowGraphCommand.ExecuteAsync(null);
 
-        Assert.Equal(600, viewModel.Graph.Layout?.Nodes.Count);
-        Assert.Equal(0, viewModel.Graph.HiddenEntityCount);
-        Assert.False(viewModel.Graph.HasHiddenItems);
-        Assert.False(viewModel.Graph.CanShowMore);
-        Assert.Equal(600, graphStore.MaximumViewportEntityCount);
+        Assert.Equal(200, viewModel.Graph.Layout?.Nodes.Count);
+        Assert.Equal(400, viewModel.Graph.HiddenEntityCount);
+        Assert.True(viewModel.Graph.HasHiddenItems);
+        Assert.True(viewModel.Graph.CanShowMore);
+        Assert.Equal(200, graphStore.MaximumViewportEntityCount);
 
         await viewModel.Graph.LoadViewportCommand.ExecuteAsync(entities[599]);
 
@@ -3818,8 +4334,8 @@ public sealed class MainWindowViewModelTests
         await viewModel.Graph.ShowOverviewCommand.ExecuteAsync(null);
 
         Assert.Null(graphStore.RequestedViewportCenter);
-        Assert.Equal(600, viewModel.Graph.Layout?.Nodes.Count);
-        Assert.Equal(0, viewModel.Graph.HiddenEntityCount);
+        Assert.Equal(200, viewModel.Graph.Layout?.Nodes.Count);
+        Assert.Equal(400, viewModel.Graph.HiddenEntityCount);
         Assert.False(viewModel.Graph.CanShowOverview);
     }
 
@@ -4209,7 +4725,7 @@ public sealed class MainWindowViewModelTests
         Assert.Contains("Historical view", viewModel.Graph.CountText, StringComparison.Ordinal);
 
         viewModel.Graph.SelectedTimelinePoint = liveSelection;
-        await viewModel.Graph.ViewTimelinePointCommand.ExecutionTask!;
+        await viewModel.Graph.ViewTimelinePointCommand.ExecutionTask;
 
         Assert.False(viewModel.Graph.IsViewingHistory);
         Assert.Contains(viewModel.Graph.Layout.Nodes, node => node.Entity.Entity == liveEntity.Entity);
@@ -4722,11 +5238,11 @@ public sealed class MainWindowViewModelTests
     }
 
     private static async Task SeedWebChainSessionAsync(
-        MemoryRecordedSessionSnapshotStore snapshotStore,
+        MemoryRecordedSessionMetadataPersistence snapshotStore,
         KustoDatabaseSchema schema)
     {
         DateTimeOffset startedAtUtc = new(2026, 9, 15, 12, 0, 0, TimeSpan.Zero);
-        using JsonKustoRecordedSessionStore store = await JsonKustoRecordedSessionStore.CreateAsync(snapshotStore);
+        using KustoRecordedSessionMetadataStore store = await KustoRecordedSessionMetadataStore.CreateAsync(snapshotStore);
         KustoRecordingPeriod period = await store.CreateSessionAsync("Web chain", startedAtUtc);
         Guid firstExecutionId = await RecordWebChainExecutionAsync(
             store,
@@ -4785,7 +5301,7 @@ public sealed class MainWindowViewModelTests
     }
 
     private static async Task<Guid> RecordWebChainExecutionAsync(
-        JsonKustoRecordedSessionStore store,
+        KustoRecordedSessionMetadataStore store,
         KustoRecordingPeriod period,
         KustoDatabaseSchema schema,
         string queryText,
@@ -4912,7 +5428,10 @@ public sealed class MainWindowViewModelTests
         IKustoRecordedRelationExtractor? recordedRelationExtractor = null,
         IKustoRecordedChainSearcher? recordedChainSearcher = null,
         IKustoRecordedRelationPlanner? recordedRelationPlanner = null,
-        IKustoRecordedChainQueryGenerator? recordedChainGenerator = null)
+        IKustoRecordedChainQueryGenerator? recordedChainGenerator = null,
+        IKustoLocalWorkspaceService? localWorkspaceService = null,
+        IKustoFederatedQueryService? federatedQueryService = null,
+        IKustoShardedQueryService? shardedQueryService = null)
     {
         return new MainWindowViewModel(
             languageService ?? new StubKustoLanguageService(),
@@ -4933,7 +5452,10 @@ public sealed class MainWindowViewModelTests
             recordedRelationExtractor,
             recordedChainSearcher,
             recordedRelationPlanner,
-            recordedChainGenerator);
+            recordedChainGenerator,
+            localWorkspaceService: localWorkspaceService,
+            federatedQueryService: federatedQueryService,
+            shardedQueryService: shardedQueryService);
     }
 
     private static WorkbenchHostCapabilities CreateTestHostCapabilities()
@@ -4990,6 +5512,8 @@ public sealed class MainWindowViewModelTests
 
         public KustoDatabaseSchema? DatabaseSchema { get; private set; }
 
+        public IReadOnlyList<KustoDeclaredQueryParameter> DeclaredParameters { get; init; } = [];
+
         public KustoQuerySelection? QuerySelection { get; init; }
 
         public KustoGraphQueryPlan? GraphQueryPlan { get; init; }
@@ -5012,6 +5536,11 @@ public sealed class MainWindowViewModelTests
             }
 
             return selection;
+        }
+
+        public IReadOnlyList<KustoDeclaredQueryParameter> GetDeclaredQueryParameters(string text)
+        {
+            return DeclaredParameters;
         }
 
         public KustoGraphQueryPlan? GetGraphQueryPlanAtPosition(string text, int caretPosition)
@@ -5065,17 +5594,178 @@ public sealed class MainWindowViewModelTests
 
         public KustoQueryResult Result { get; init; }
 
+        public Func<KustoQueryRequest, CancellationToken, Task<KustoQueryResult>>? Handler { get; init; }
+
         public Task<KustoQueryResult> ExecuteAsync(
             KustoQueryRequest request,
             CancellationToken cancellationToken = default)
         {
             ExecuteCount++;
             Request = request;
+            if (Handler is not null)
+            {
+                return Handler(request, cancellationToken);
+            }
+
             Task<KustoQueryResult> task = Failure is null
                 ? Task.FromResult(Result)
                 : Task.FromException<KustoQueryResult>(Failure);
 
             return task;
+        }
+    }
+
+    private sealed class StubKustoFederatedQueryService : IKustoFederatedQueryService
+    {
+        public string? LocalDatabaseName { get; private set; }
+
+        public KustoQueryResult Result { get; init; } = new([], TimeSpan.Zero);
+
+        public bool IsFederatedQuery(string queryText, string localDatabaseName)
+        {
+            return true;
+        }
+
+        public Task<KustoQueryResult> ExecuteAsync(
+            string queryText,
+            string localDatabaseName,
+            CancellationToken cancellationToken = default)
+        {
+            LocalDatabaseName = localDatabaseName;
+            return Task.FromResult(Result);
+        }
+    }
+
+    private sealed class StubKustoShardedQueryService : IKustoShardedQueryService
+    {
+        public KustoShardedQueryRequest? Request { get; private set; }
+
+        public KustoShardedQueryResult Result { get; init; } = new(
+            1,
+            0,
+            new KustoQueryResult([], TimeSpan.Zero));
+
+        public Task<KustoShardedQueryResult> ExecuteAsync(
+            KustoShardedQueryRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            Request = request;
+            return Task.FromResult(Result);
+        }
+    }
+
+    private sealed class StubKustoLocalWorkspaceService : IKustoLocalWorkspaceService
+    {
+        private readonly List<KustoLocalDatabaseInfo> databases = [];
+
+        public KustoLocalQueryRequest? Request { get; private set; }
+
+        public string? DeletedDatabaseName { get; private set; }
+
+        public string? CreatedDatabaseName { get; private set; }
+
+        public (string DatabaseName, string TableName)? DeletedTable { get; private set; }
+
+        public IReadOnlyList<KustoLocalTableInfo> InitialTables { get; init; } = [];
+
+        public KustoQueryResult Result { get; init; } = new([], TimeSpan.Zero);
+
+        public Task<KustoQueryResult> ExecuteAsync(
+            KustoLocalQueryRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            Request = request;
+            return Task.FromResult(Result);
+        }
+
+        public Task ReplaceTableAsync(
+            KustoLocalTable table,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.CompletedTask;
+        }
+
+        public Task CreateDatabaseAsync(
+            string databaseName,
+            CancellationToken cancellationToken = default)
+        {
+            CreatedDatabaseName = databaseName;
+            if (databases.All(database => !string.Equals(
+                database.Name,
+                databaseName,
+                StringComparison.Ordinal)))
+            {
+                databases.Add(new KustoLocalDatabaseInfo(
+                    databaseName,
+                    DateTimeOffset.UtcNow,
+                    InitialTables));
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteDatabaseAsync(
+            string databaseName,
+            CancellationToken cancellationToken = default)
+        {
+            DeletedDatabaseName = databaseName;
+            databases.RemoveAll(database => string.Equals(database.Name, databaseName, StringComparison.Ordinal));
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteTableAsync(
+            string databaseName,
+            string tableName,
+            CancellationToken cancellationToken = default)
+        {
+            DeletedTable = (databaseName, tableName);
+            int databaseIndex = databases.FindIndex(database => string.Equals(
+                database.Name,
+                databaseName,
+                StringComparison.Ordinal));
+            if (databaseIndex >= 0)
+            {
+                KustoLocalDatabaseInfo database = databases[databaseIndex];
+                databases[databaseIndex] = new KustoLocalDatabaseInfo(
+                    database.Name,
+                    database.CreatedAtUtc,
+                    database.Tables.Where(table => !string.Equals(
+                        table.Name,
+                        tableName,
+                        StringComparison.Ordinal)));
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<KustoLocalDatabaseInfo>> GetDatabasesAsync(
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyList<KustoLocalDatabaseInfo>>(databases.ToArray());
+        }
+
+        public Task<KustoLocalTableInfo> ImportAsync(
+            Stream source,
+            KustoLocalImportRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            KustoLocalTableInfo table = new(request.TableName, 0, DateTimeOffset.UtcNow, []);
+            return Task.FromResult(table);
+        }
+
+        public Task<KustoLocalTable?> ReadTableAsync(
+            string databaseName,
+            string tableName,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<KustoLocalTable?>(null);
+        }
+
+        public Task WriteTableAsync(
+            KustoLocalTable table,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.CompletedTask;
         }
     }
 
@@ -5697,7 +6387,7 @@ public sealed class MainWindowViewModelTests
         }
     }
 
-    private sealed class MemoryRecordedSessionSnapshotStore : IKustoRecordedSessionSnapshotStore
+    private sealed class MemoryRecordedSessionMetadataPersistence : IKustoRecordedSessionMetadataPersistence
     {
         private string? json;
 
@@ -5707,10 +6397,10 @@ public sealed class MainWindowViewModelTests
             return Task.FromResult(json);
         }
 
-        public Task SaveAsync(string snapshotJson, CancellationToken cancellationToken = default)
+        public Task SaveAsync(string metadataJson, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            json = snapshotJson;
+            json = metadataJson;
             return Task.CompletedTask;
         }
     }

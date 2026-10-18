@@ -59,6 +59,19 @@ public sealed class ModalDialog : AvaloniaObject
         control.SetValue(IsEnabledProperty, value);
     }
 
+    /// <summary>
+    /// Gets whether a visible modal overlay owns keyboard interaction within a control.
+    /// </summary>
+    /// <param name="root">The workbench containing the overlays.</param>
+    /// <returns>Whether a modal dialog is effectively visible.</returns>
+    internal static bool HasOpenDialog(Control root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        return root.GetVisualDescendants()
+            .OfType<Control>()
+            .Any(control => GetIsEnabled(control) && control.IsEffectivelyVisible);
+    }
+
     private static void OnIsEnabledChanged(Control control, AvaloniaPropertyChangedEventArgs eventArguments)
     {
         if (eventArguments.NewValue is true)
@@ -128,10 +141,21 @@ public sealed class ModalDialog : AvaloniaObject
             () =>
             {
                 if (previousFocus?.TryGetTarget(out InputElement? target) == true
-                    && target.IsVisible
-                    && target.IsEffectivelyEnabled)
+                    && !(target.IsEffectivelyVisible
+                        && target.IsEffectivelyEnabled
+                        && target.Focus(NavigationMethod.Tab)))
                 {
-                    target.Focus(NavigationMethod.Tab);
+                    Control? focusContainer = target.GetVisualAncestors()
+                        .OfType<Control>()
+                        .FirstOrDefault(ancestor => ancestor.IsEffectivelyVisible && ancestor.IsEffectivelyEnabled)
+                        ?? TopLevel.GetTopLevel(control);
+                    focusContainer?.GetVisualDescendants()
+                        .OfType<InputElement>()
+                        .FirstOrDefault(element => element.Focusable
+                            && element.IsEffectivelyVisible
+                            && element.IsEffectivelyEnabled
+                            && element is not ScrollViewer)
+                        ?.Focus(NavigationMethod.Tab);
                 }
             },
             DispatcherPriority.Input);
@@ -156,7 +180,10 @@ public sealed class ModalDialog : AvaloniaObject
 
         InputElement? target = control.GetVisualDescendants()
             .OfType<InputElement>()
-            .FirstOrDefault(element => element.Focusable && element.IsVisible && element.IsEffectivelyEnabled);
+            .FirstOrDefault(element => element.Focusable
+                && element.IsEffectivelyVisible
+                && element.IsEffectivelyEnabled
+                && element is not ScrollViewer);
         (target ?? control).Focus(NavigationMethod.Tab);
     }
 

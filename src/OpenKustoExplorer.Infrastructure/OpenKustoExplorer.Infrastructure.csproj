@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <InternalsVisibleTo Include="OpenKustoExplorer.Infrastructure.Tests" />
     <PackageReference Include="Azure.AI.OpenAI" />
     <PackageReference Include="Azure.Identity" />
     <ProjectReference Include="..\OpenKustoExplorer.Application\OpenKustoExplorer.Application.csproj" />

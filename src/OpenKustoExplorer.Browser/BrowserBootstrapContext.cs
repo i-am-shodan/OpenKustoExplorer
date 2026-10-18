@@ -21,13 +21,15 @@ internal sealed class BrowserBootstrapContext
     /// <param name="graphStore">The durable browser-local graph store.</param>
     /// <param name="recordedSessionStore">The durable recorded-session store.</param>
     /// <param name="stores">The preloaded browser-local stores.</param>
+    /// <param name="localhostWorkspace">The preloaded owner-scoped Web Localhost workspace.</param>
     internal BrowserBootstrapContext(
         KustoGatewayClient gatewayClient,
         KustoGatewaySessionResponse session,
         IAppearanceSettingsStore appearanceSettingsStore,
         IGraphStore graphStore,
         IKustoRecordedSessionArchiveStore recordedSessionStore,
-        BrowserWorkspaceStores stores)
+        BrowserWorkspaceStores stores,
+        BrowserLocalhostWorkspaceService localhostWorkspace)
     {
         ArgumentNullException.ThrowIfNull(gatewayClient);
         ArgumentNullException.ThrowIfNull(session);
@@ -35,18 +37,25 @@ internal sealed class BrowserBootstrapContext
         ArgumentNullException.ThrowIfNull(graphStore);
         ArgumentNullException.ThrowIfNull(recordedSessionStore);
         ArgumentNullException.ThrowIfNull(stores);
+        ArgumentNullException.ThrowIfNull(localhostWorkspace);
         AppearanceSettingsStore = appearanceSettingsStore;
         GatewayClient = gatewayClient;
         GraphStore = graphStore;
         RecordedSessionStore = recordedSessionStore;
         Session = session;
         Stores = stores;
+        LocalhostWorkspace = localhostWorkspace;
     }
 
     /// <summary>
     /// Gets the same-origin gateway client.
     /// </summary>
     internal KustoGatewayClient GatewayClient { get; }
+
+    /// <summary>
+    /// Gets the preloaded owner-scoped Localhost workspace gateway adapter.
+    /// </summary>
+    internal BrowserLocalhostWorkspaceService LocalhostWorkspace { get; }
 
     /// <summary>
     /// Gets the durable browser-local graph store.

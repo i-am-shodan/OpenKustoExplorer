@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
+import { summarizeMemoryGrowth } from "./browser-validation.mjs";
 
 const parsePositiveInteger = (name, fallback, allowZero = false) => {
   const value = Number.parseInt(process.env[name] ?? `${fallback}`, 10);
@@ -35,6 +36,12 @@ const budgetMultiplier = parsePositiveNumber(
   "OPEN_KUSTO_EXPLORER_PERFORMANCE_BUDGET_MULTIPLIER",
   1);
 const enforceBudgets = process.env.OPEN_KUSTO_EXPLORER_ENFORCE_PERFORMANCE_BUDGETS === "1";
+const memoryLimits = {
+  usedJsHeap: parsePositiveNumber("OPEN_KUSTO_EXPLORER_MAX_JS_HEAP_GROWTH_MB", 32) * 1024 * 1024,
+  backingStorageSize: parsePositiveNumber("OPEN_KUSTO_EXPLORER_MAX_BACKING_STORE_GROWTH_MB", 64) * 1024 * 1024
+};
+assert.ok(!enforceBudgets || (cycleCount >= 3 && warmupCycleCount >= 1),
+  "Performance acceptance requires at least three measured cycles and one warm-up cycle.");
 const headless = process.env.OPEN_KUSTO_EXPLORER_HEADLESS !== "0";
 const profileCapacity = Math.min(10000, Math.max(1000, cycleCount * 300));
 const ignoredOutcomes = new Set(["canceled", "disposed", "superseded", "synchronized"]);
@@ -250,8 +257,8 @@ try {
     }
   });
 
+  const cdpSession = await context.newCDPSession(page);
   if (cpuThrottle > 1) {
-    const cdpSession = await context.newCDPSession(page);
     await cdpSession.send("Emulation.setCPUThrottlingRate", { rate: cpuThrottle });
   }
 
@@ -275,6 +282,16 @@ try {
 
   let actions = [];
   let memorySamples = [];
+  const sampleMemory = async cycle => {
+    await cdpSession.send("HeapProfiler.collectGarbage");
+    const usage = await cdpSession.send("Runtime.getHeapUsage");
+    return {
+      cycle,
+      usedJsHeap: usage.usedSize,
+      totalJsHeap: usage.totalSize,
+      backingStorageSize: usage.backingStorageSize
+    };
+  };
 
   const writeFailureReport = async (name, cycle, error) => {
     const profile = await readProfile(page).catch(() => null);
@@ -463,15 +480,7 @@ try {
     }
 
     if (record) {
-      memorySamples.push(await page.evaluate(currentCycle => {
-        const memory = globalThis.performance.memory;
-        return {
-          cycle: currentCycle,
-          jsHeapLimit: memory?.jsHeapSizeLimit ?? null,
-          totalJsHeap: memory?.totalJSHeapSize ?? null,
-          usedJsHeap: memory?.usedJSHeapSize ?? null
-        };
-      }, cycle));
+      memorySamples.push(await sampleMemory(cycle));
     }
   };
 
@@ -481,7 +490,7 @@ try {
 
   await page.evaluate(() => globalThis.openKustoExplorerResetPerformanceProfile());
   actions = [];
-  memorySamples = [];
+  memorySamples = [await sampleMemory(0)];
   const runStartTime = await page.evaluate(() => performance.now());
   for (let cycle = 0; cycle < cycleCount; cycle++) {
     const includeRecording = recordingInterval > 0 && (cycle + 1) % recordingInterval === 0;
@@ -514,6 +523,7 @@ try {
       violationCount: summary.budgetViolationCount
     }));
   const failedOperations = profile.operations.filter(operation => operation.outcome === "failed");
+  const memoryGrowth = summarizeMemoryGrowth(memorySamples, memoryLimits);
   const report = {
     actions,
     actionSummaries,
@@ -525,7 +535,6 @@ try {
       cycles: cycleCount,
       headless,
       profileCapacity,
-      profileCapacity,
       recordingInterval,
       viewport: { height: 1000, width: 1440 },
       warmupCycles: warmupCycleCount
@@ -533,6 +542,7 @@ try {
     errors,
     generatedAtUtc: new Date().toISOString(),
     memorySamples,
+    memoryGrowth: memorySamples.length >= 2 ? summarizeMemoryGrowth(memorySamples, memoryLimits) : null,
     operationSummaries: createOperationSummaries(profile.operations),
     profile,
     runDuration: runEndTime - runStartTime,
@@ -546,6 +556,7 @@ try {
   console.log(JSON.stringify({
     actionSummaries,
     budgetViolations,
+    memoryGrowth,
     cycles: cycleCount,
     outputPath,
     runDuration: report.runDuration,
@@ -580,6 +591,7 @@ try {
 
   if (enforceBudgets) {
     assert.deepEqual(budgetViolations, []);
+    assert.deepEqual(memoryGrowth.violations, [], "Post-GC retained-memory growth exceeded its budget.");
   }
 } finally {
   if (traceStarted) {

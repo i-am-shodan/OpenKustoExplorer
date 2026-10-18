@@ -68,6 +68,7 @@ Copilot never executes a KQL proposal automatically. You review the complete pro
 - Semantic classification, completion, live diagnostics, and contextual syntax help powered by `Microsoft.Azure.Kusto.Language`.
 - Multi-query tabs: execution runs the KQL block at or nearest the caret.
 - Independent cluster and database targets per tab, plus tab colors, groups, renaming, search, and autosave.
+- In-flight executions retain their originating tab, target, query, and visualization snapshot. Switching or closing tabs cannot move late results or errors into another tab.
 - Multi-file `.kql` import opens local query-tab snapshots that inherit the active tab target.
 - Microsoft sign-in through the system browser; database discovery and schema loading happen lazily.
 - Cluster context menus expose the complete URL and editable connection properties; URL changes migrate query tabs, dashboard widgets, and future automation runs while retaining historical run provenance.
@@ -84,25 +85,83 @@ Copilot never executes a KQL proposal automatically. You review the complete pro
 - Export the displayed filtered/sorted projection to CSV, Excel, JSON, a runnable KQL `datatable()` script, or the clipboard; query-and-result clipboard exports retain the exact executed query block.
 - Render time, anomaly, line, area, stacked area, scatter, bar, column, pie, treemap, card, ladder, pivot, and time-pivot views.
 
+## Query Local Data And Combine Providers
+
+Explorer includes a reserved virtual cluster named `localhost`. It is a provider target, not a fake URI: Desktop executes it in process, while Web executes it in the authenticated user's BFF workspace. The initial `Scratch` database and imported tables remain available across restarts until they are deleted from Explorer.
+
+Select the upload action beside **Explorer** to import one or more files. Each file becomes a typed Localhost table and can be queried with the supported KQL subset.
+
+| Format | Extensions and shape |
+| --- | --- |
+| CSV / TSV | Structurally validated delimited text with unique headers and optional scalar inference; CSV headers are required |
+| JSON | One array of objects |
+| JSON Lines | One object per line |
+| Excel | `.xlsx` workbook data |
+| Parquet | Typed columnar data |
+| Text | One string value per line |
+
+Localhost uses Kusto-Loco. It supports the common tabular operators exercised by OKE, but it is not the complete Azure Data Explorer engine. Unsupported queries fail explicitly. Native AOT builds currently reject `split()` and `make-series` on Localhost because those Kusto-Loco evaluator paths require runtime behavior unavailable under AOT. Remote ADX queries are unaffected.
+
+Localhost table changes use immutable payload versions with an atomically replaced catalog as the commit point. Failed catalog writes preserve the previous committed data. Version-one catalogs remain readable and upgrade to version two on the next successful workspace mutation; older application versions cannot read the upgraded catalog.
+
+### Shard A Remote Query
+
+Choose **Shard** on an ADX query that starts with typed parameters declared through `declare query_parameters(...)`. The dialog discovers those declarations from the official Kusto AST and supports:
+
+- Half-open UTC time shards bound to declared `datetime` start/end parameters.
+- Any Cartesian combination of typed value lists, supplied as Kusto literals.
+- 1–32 concurrent requests and 0–10 transient retries per shard.
+- A live request-count preview and a hard limit of 10,000 requests.
+- Deterministic union-all ordering with strict result-schema equality.
+- A combined-result limit of 100,000 rows and 64 MiB of estimated retained managed data. Exceeding either limit cancels remaining shards and leaves an existing Localhost destination unchanged; larger workloads must be split into smaller combined runs.
+- Optional replacement of one Localhost destination table with the combined result.
+
+Shard values are sent through ADX REST request parameters; query text is never rewritten with user values. Cancel stops outstanding requests. HTTP 408, 429, and 5xx failures are the only failures retried.
+
+```kusto
+declare query_parameters(start:datetime, end:datetime, region:string);
+Events
+| where Timestamp >= start and Timestamp < end
+| where Region == region
+```
+
+### Join Localhost And ADX
+
+Run mixed queries from a Localhost database tab. Each remote source must be isolated in a remote-only `let` expression. The final expression runs locally, where qualified Localhost references are rewritten to their real local tables and remote results are staged under collision-resistant internal names.
+
+```kusto
+let Remote = cluster("help.kusto.windows.net").database("Samples").StormEvents
+  | project EventId, State;
+cluster("localhost").database("Scratch").Cases
+| join kind=inner (Remote) on EventId
+| project EventId, Owner, State
+```
+
+The conservative federation subset supports ordinary local relational KQL, including joins, after remote-only legs are materialized. A tabular membership expression of the exact form `Column in (RemoteLetName)` uses the remote leg's first column and is bounded to 10,000 distinct typed values and 1 MiB of generated literals. Remote references outside isolated `let` expressions, one leg spanning multiple remote databases, and cross-database Localhost references are rejected. Internal staging tables are removed after success, failure, or cancellation.
+
+### Generate Explicit ADX Ingestion
+
+From **Data export**, choose **Generate ADX ingest KQL** for a materialized result. Select a known ADX database, `.set-or-append` or `.set-or-replace`, and a destination table. OKE creates a targeted query tab containing a typed `datatable`; it never sends the mutation automatically. Generated commands are limited to 10,000 rows and 1 MiB.
+
 ## Record An Investigation
 
-Recording is an explicit local capture mode for manual query activity. It retains the query and its bounded results; it does not record the screen, keystrokes, dashboard refreshes, automations, schema discovery, or internal application calls.
+Recording is an explicit local capture mode for manual query activity. It retains the query and its bounded primary result; it does not record the screen, keystrokes, dashboard refreshes, automations, schema discovery, or internal application calls. Each investigation is also a durable Localhost database, so its retained query results can be queried directly.
 
 ### Start And Capture
 
 1. In the Query workspace, select **Start recording session** at the bottom of the Explorer pane.
 2. Enter a new session name, or enable **Append to existing session** and choose a previous investigation.
-3. Select **Save and start**, then run queries normally with **Run**, `F5`, or `Shift+Enter`. Recording follows manual executions across every query tab.
+3. Select **Save and start**, then run queries with **Run**, **Run (Shard)**, **Run (Shard & Import)**, `F5`, or `Shift+Enter`. Recording follows manual ADX, Localhost, federated, graph, and sharded executions across every query tab.
 4. Optionally right-click live result cells to mark a value, mark every retained value in a column, or remove a mark. Matching values are highlighted in later results while the session remains active.
 5. Select **Pause** to stop capturing without canceling Kusto queries, **Resume** to open another period in the same named session, or **Stop** to finish. Queries still in flight when Pause is selected are excluded from the recording.
 
-Each execution retains its KQL, source-tab title, cluster and database, start and completion times, duration, outcome, error details, inferred values of interest, and every materialized result table within the capture limits. Failed, canceled, interrupted, capture-failed, and zero-row executions remain visible as investigation history.
+Each execution retains its KQL, provider target, source-tab title, start and completion times, duration, outcome, error details, inferred values of interest, and bounded primary result. Successful primary results are stored as `Query_000001`, `Query_000002`, and so on in the investigation's Localhost database. Five successful queries therefore create five visible tables. Failed, canceled, interrupted, capture-failed, and no-primary-result executions remain metadata-only investigation history. Secondary result tables are not retained.
 
 | Recording boundary | Limit |
 | --- | --- |
-| Result capture per execution | 500 rows total across all result tables and a 2 MiB estimated payload |
+| Primary result capture per execution | 500 rows and a 2 MiB estimated payload |
 | Query text per execution | 256 KiB |
-| Local catalog | 100 sessions, 500 executions per session, and a 1 GiB SQLite database |
+| Local catalog | 100 investigations, 500 executions per investigation, and a 1 GiB metadata document |
 
 Executions that reach the row or payload boundary are labeled **result limited** rather than appearing complete.
 
@@ -123,7 +182,9 @@ Choose **Import session archive** beside Refresh to import one archive. Import a
 
 Session archives are compressed but not encrypted. Treat them as sensitive investigation evidence and use an appropriately protected transfer or storage location.
 
-The underlying `recorded-sessions.db` is suitable only for a cold backup of the entire session catalog after Open Kusto Explorer has closed. The database uses SQLite write-ahead logging, so copying only the `.db` file while the application is running can omit recent data held in its `-wal` file. Use `.okesession` archives for sharing individual investigations.
+Investigation databases and their hidden `__oke_` metadata live in the same durable Localhost workspace as imported tables. The hidden document stores investigation structure and annotations but not duplicate result rows; retained values are reconstructed from the visible typed `Query_NNNNNN` tables. Use `.okesession` archives for sharing or backing up individual investigations. Desktop deletes the former `recorded-sessions.db`, `-wal`, and `-shm` files best-effort at startup, while Browser deletes the legacy IndexedDB `recorded-sessions` key. Neither format is migrated or read.
+
+Explorer deletion of a captured table also deletes its recorded-query metadata and annotations; deleting an investigation database also deletes the investigation. Stop an active or paused recording before deleting its data. Public imports and table replacement cannot overwrite managed `Query_` tables or internal metadata databases.
 
 ### Generate A Follow-Up Query
 
@@ -187,6 +248,7 @@ Investigation graphs are durable, named, and local. Query output can add to or r
 ![Evidence-backed investigation graph](docs/screenshots/investigation-graph.png)
 
 - Explore a bounded overview, expand neighborhoods, hide types, prune branches, and find shortest routes.
+- The initial overview contains at most 200 nodes and 500 relationships; explicit expansion raises those limits to 500 nodes and 2,000 relationships. Search and neighborhood navigation expose the remaining stored graph without laying out an entire generation.
 - Select nodes or relationships to inspect source labels, latest properties, observation counts, timestamps, creating KQL, and raw supporting rows.
 - Switch to a retained generation for a read-only historical view without rewriting current state.
 - Query the selected generation with a bounded read-only openCypher subset compiled to parameterized SQLite.
@@ -194,6 +256,10 @@ Investigation graphs are durable, named, and local. Query output can add to or r
 - Ask GitHub Copilot to interpret graph structure through four generation-pinned tools, then review, load, or explicitly run its openCypher proposal.
 
 The openCypher surface supports one node or one fixed relationship pattern, property maps, Boolean `WHERE` expressions, string predicates, typed projections, `DISTINCT`, `count`, ordering, pagination, and limits. Write clauses, variable-length paths, multi-relationship patterns, subqueries, and cross-graph queries are intentionally rejected.
+
+Queries are limited to 32 KiB of text and a parser budget of 256 expressions, including nested groups and function arguments. Both graph backends return query diagnostics when the expression budget is exceeded.
+
+Both graph backends enforce interactive viewport limits, and layout independently rejects oversized input. SQLite graph reads run off the caller's UI thread. A four-entry layout cache is keyed by graph generation and exact viewport content, so refresh and navigation can reuse geometry without retaining every historical layout.
 
 ## Consent And Tool Boundaries
 
@@ -215,7 +281,7 @@ Choose the provider under **Application settings → AI**. Provider clients are 
 - **Azure OpenAI** requires an endpoint and deployment. It uses the API key from the configured environment-variable name when present; otherwise it uses `DefaultAzureCredential` and Microsoft Entra authentication.
 - **OpenAI** requires a model and an API key in the configured environment variable. Its optional endpoint supports OpenAI-compatible gateways and local services.
 
-The Web client uses the host's configured Azure OpenAI deployment rather than browser credentials. Conversation history remains in browser memory; each authenticated request carries at most ten prior turns. Graph and recorded-result data is read from IndexedDB only after the matching session consent is enabled, converted locally to a snapshot capped at 64 KiB, and sent as untrusted prompt context. The stateless BFF cannot read the browser's graph or recorded-session stores.
+The Web client uses the host's configured Azure OpenAI deployment rather than browser credentials. Conversation history remains in browser memory; each authenticated request carries at most ten prior turns. After the matching consent is enabled, graph data is read from IndexedDB and recorded-result data is requested from the authenticated owner's Localhost store. Browser converts either source to a local snapshot capped at 64 KiB and sends it as untrusted prompt context; the Copilot endpoint does not inspect either store implicitly.
 
 API keys are never entered into or persisted by Open Kusto Explorer. Settings store only endpoints, model or deployment names, and environment-variable names. GitHub-only Microsoft Learn and Azure MCP options are hidden for other providers; bounded local graph and recorded-session tools remain available with explicit consent.
 
@@ -225,7 +291,7 @@ Azure MCP additionally requires Node.js with `npx` and an authenticated Azure cr
 
 ### Prerequisites
 
-- .NET SDK `10.0.401` (pinned by [global.json](global.json))
+- .NET SDK `10.0.402` (pinned by [global.json](global.json))
 - Windows 11, macOS 14 or later on Apple Silicon or Intel, or a supported x64 Linux desktop
 - An Azure Data Explorer endpoint and Microsoft identity for remote query execution
 
@@ -314,7 +380,9 @@ Application state lives under the platform's local application-data directory. O
 | `automations.json` | Schedules, notification settings and endpoint sources, and bounded run history |
 | `settings.json` | Theme, density, text size, AI provider metadata, and assistant defaults; never API keys |
 | `graph.db` | Named graph generations, observations, relationships, and evidence |
-| `recorded-sessions.db` | Recorded manual KQL, retained results, inferred interests, marks, endpoints, and pivot evidence |
+| `local-workspaces/` | Desktop Localhost catalog and typed column-oriented table payloads |
+
+The Web host stores Localhost data under `OpenKustoExplorer:LocalRoot`, `OPENKUSTO_LOCAL_ROOT`, or the platform-local `OpenKustoExplorer/web-local-workspaces` fallback. Each workspace directory is partitioned by a SHA-256 hash of the stable tenant-qualified account identity. Catalog, query, import, federation, sharding destination, deletion, and recorded-session routes all resolve that owner partition server-side. Recording uses authenticated, antiforgery-protected, cancellable operation requests rather than replacing a Browser-owned datastore snapshot. Raw imports and recording requests are capped at 64 MiB; imports are staged in a temporary server file. Deployments remain responsible for filesystem encryption, backup, retention, and aggregate disk quotas.
 
 - Authentication tokens and account photos remain in memory for the current process.
 - SMTP credentials are read only from `OPENKUSTOEXPLORER_SMTP_USERNAME` and `OPENKUSTOEXPLORER_SMTP_PASSWORD`.
@@ -334,10 +402,13 @@ flowchart LR
   Desktop --> Infrastructure["Infrastructure adapters"]
     Presentation --> Application["Application contracts and workflows"]
   Infrastructure --> Application
+  Desktop --> Localhost["Kusto-Loco + durable local workspace"]
+  Web --> BFF["Authenticated owner-scoped BFF"]
+  BFF --> Localhost
     Application --> Domain["Kusto schema domain"]
     Application --> Graph["Graph model and query engine"]
     Infrastructure --> ADX["Azure Data Explorer"]
-    Infrastructure --> Local["JSON + SQLite local state"]
+    Infrastructure --> Local["JSON + Localhost + graph SQLite state"]
     Infrastructure --> Copilot["GitHub Copilot / Azure OpenAI / OpenAI + optional MCP"]
 ```
 
@@ -347,25 +418,69 @@ flowchart LR
 | `OpenKustoExplorer.Application` | Use-case contracts and durable definitions |
 | `OpenKustoExplorer.Graph` | Graph domain, bounded queries, and layout contracts |
 | `OpenKustoExplorer.Kusto` | Shared ADX REST execution, schema parsing, and KQL language intelligence |
+| `OpenKustoExplorer.Local` | Durable Localhost catalog, importers, Kusto-Loco execution, sharding, and federation |
 | `OpenKustoExplorer.Infrastructure` | Desktop authentication, persistence, graph SQLite, import, and AI provider adapters |
 | `OpenKustoExplorer.Presentation` | Workbench state, commands, projections, and view models |
 | `OpenKustoExplorer.Avalonia` | Shared workbench XAML, editor, controls, charts, graph rendering, and themes |
 | `OpenKustoExplorer.Desktop` | Native window, desktop composition, notifications, and process integration |
 | `OpenKustoExplorer.Browser` | WebAssembly entry point and browser-safe service composition |
+| `OpenKustoExplorer.Web.Hosting` | Reusable authenticated BFF, owner-scoped Localhost workspaces, and gateway endpoints |
 | `OpenKustoExplorer.Web` | Interactive-server Blazor shell, same-origin hosting, and isolation headers |
 
 The solution uses dependency injection in-process. JSON is handled through explicit trimming-safe readers and writers, and release builds enforce trimming and Native AOT analysis.
 
+Dependencies are centrally managed in [Directory.Packages.props](Directory.Packages.props). The `UpstreamCompatibility` group records verified binary constraints: Kusto-Loco's Parquet adapter requires Parquet 5.6.1 rather than 6.x, ClosedXML requires SixLabors.Fonts 1.0.1 rather than 3.x, and Avalonia Browser requires the SkiaSharp 3.119.4 managed/native family rather than 4.x. Forced major upgrades of these dependencies fail real import or WASM startup tests; remove the compatibility pins only after their upstream adapters support the newer APIs and native ABI.
+
+Browser automation retains Playwright 1.55.1 because newer stable releases failed Windows WebKit validation. See [Browser validation](tests/OpenKustoExplorer.BrowserSmoke/README.md) for the compatibility evidence and the required upgrade checks.
+
 ## Build And Verify
 
+See the [agent guide](AGENTS.md) for task-to-project routing and critical development constraints. Use the local validation entry point for focused feedback, static analysis, or complete managed checks:
+
 ```powershell
-dotnet restore OpenKustoExplorer.slnx
-dotnet format OpenKustoExplorer.slnx --verify-no-changes --no-restore
-dotnet build OpenKustoExplorer.slnx --configuration Release --no-restore -warnaserror
-dotnet test OpenKustoExplorer.slnx --configuration Release --no-build --no-restore
+pwsh ./scripts/Validate-Changes.ps1 -Project Presentation -Filter FullyQualifiedName~MainWindowViewModelTests
+pwsh ./scripts/Validate-Changes.ps1 -Mode Full
 ```
 
+Fast mode accepts one or more test-project names (`Application`, `Architecture`, `Domain`, `Graph`, `Infrastructure`, `Local`, `Presentation`, or `Web`). It checks changed C# formatting, restores/builds the selected projects, runs the requested tests, and always builds/runs architecture tests unfiltered. `-Include <paths>` narrows formatting; omitted paths are discovered from staged, unstaged, and untracked changes. Use `-Plan` to inspect commands without running checks, or `-Configuration Debug` when needed.
+
+Full mode restores the WebAssembly workload and solution, runs script regression tests and static analysis, verifies all formatting, builds without warnings, runs unfiltered managed tests, and enforces the coverage policy in `coverage-thresholds.json`: 75% global line coverage, 50% global branch coverage, and measured per-assembly floors. Collection includes all eight managed test projects and twelve runtime assemblies, including shared Avalonia, Kusto, Portable, and Web code. Browser/WASM execution is checked separately through Playwright. No validation mode publishes or launches the application.
+
+Presentation tests include a collection-owned headless Avalonia dispatcher that opens the production workbench and tests keyboard run/cancel, saved-tab/editor synchronization, runtime automation names, and focus navigation. Desktop authentication tests use an internal MSAL adapter with deterministic account/token operations; they require no live sign-in or ADX credentials.
+
+Browser CI also compares checked-in desktop/mobile pixel baselines for pinned Chromium and WebKit on Windows. Releases wait for both browser smoke and visual checks. A separate nightly/manual workflow enforces sustained latency and post-GC memory-growth budgets. Commands, baseline review, engine limitations, and calibration guidance are in the [browser test guide](tests/OpenKustoExplorer.BrowserSmoke/README.md).
+
 CI runs a fail-closed direct/transitive NuGet vulnerability audit, formatting, warning-free builds, tests, Native AOT smoke execution, desktop publication on Windows, Linux, Apple Silicon macOS, and Intel macOS, and a real Chromium WebAssembly smoke test. CodeQL separately analyzes C# security and quality on pull requests, main pushes, and a weekly schedule. Dependabot checks centrally managed NuGet packages and GitHub Actions weekly, grouping compatible minor/patch updates while leaving major updates for individual review. Every successful push event to `main` then creates one stable GitHub release and matching source tag; pull requests, manual CI runs, and failed builds create neither.
+
+### Static Analysis
+
+Static mode requires the pinned .NET SDK with the WebAssembly workload already installed, PowerShell 7.4 or newer, and Node 20.19+, 22.13+, or 24+. CI uses Node 24.22.0. It restores the solution's analysis inputs and builds only the metrics utility, not application executables. Local static validation does not install or update machine workloads; CI restores its workload explicitly. Fast mode remains independent of the Node and PowerShell analyzer tools.
+
+```powershell
+Push-Location tests/OpenKustoExplorer.BrowserSmoke
+npm ci --ignore-scripts --no-audit --no-fund
+Pop-Location
+pwsh ./scripts/Validate-Changes.ps1 -Mode Static
+pwsh ./scripts/Validate-Changes.ps1 -Mode Static -Plan
+```
+
+`-Plan` lists commands without running checks, restoring tools, or downloading dependencies. Individual checks can also be selected through `scripts/Invoke-StaticAnalysis.ps1 -Check PowerShell`, `JavaScript`, `Workflows`, `Duplication`, or `Complexity`.
+
+| Check | Policy |
+| --- | --- |
+| PSScriptAnalyzer 1.25.0 | Blocks focused correctness and security findings configured in [the PowerShell settings](scripts/PSScriptAnalyzerSettings.psd1) |
+| ESLint 10.12.0 | Blocks JavaScript correctness errors; complexity and nesting remain advisory |
+| actionlint 1.7.12 | Blocks invalid workflow syntax, expressions, action inputs, and job dependencies |
+| jscpd 5.4.1 | Reports duplicated C#, JavaScript, and PowerShell without blocking on existing duplication; tool failures still fail validation |
+| Roslyn Code Metrics 5.6.0 | Blocks new members above cyclomatic complexity 15 and increases above the explicit limits in [the complexity baseline](code-complexity-baseline.json) |
+
+Reports are written under `artifacts/static-analysis/complexity` and `artifacts/static-analysis/duplication`; CI uploads JSON and Markdown reports and adds a concise job summary. Generated code, dependencies, and build outputs are excluded. PSScriptAnalyzer and actionlint restore into the ignored tools cache without changing global installations; actionlint archives are SHA-256 verified before extraction.
+
+Review the reports before changing a baseline. Intentional exceptions, including explicit public-IP exclusions and recording mutation dispatch, retain their justifications. A baseline update must be explicit and reviewed; normal validation and CI never regenerate it:
+
+```powershell
+pwsh ./scripts/Invoke-StaticAnalysis.ps1 -Check Complexity -UpdateComplexityBaseline
+```
 
 ### Performance Tracing
 
@@ -439,11 +554,11 @@ The published bundle is self-contained; the target machine does not need a separ
 
 ## Current Boundaries
 
-- The web host uses Microsoft Entra authentication and a stateless same-origin BFF for live ADX and Azure OpenAI requests. Account-partitioned connections, documents, dashboards, automations, recorded sessions, and graphs persist in browser localStorage or IndexedDB.
+- The web host uses Microsoft Entra authentication and a same-origin BFF for live ADX, Localhost, recorded-session, and Azure OpenAI requests. Connections, documents, dashboards, automations, and graphs remain account-partitioned in browser storage; recorded investigations live in the authenticated owner's server-side Localhost workspace.
 - Web application settings expose browser storage usage, persistence status, partition-scoped backup/restore, recovery archives for unreadable records, and a clear-data action.
 - Interactive query results are materialized up to 10,000 rows; export and visualization operate on that bounded result.
 - One `.kql` import processes up to 100 files of at most 1 MiB each; UTF-8 and BOM-marked UTF-16 are supported.
-- Session recording persists up to 500 rows per execution across all result tables and labels capped executions as limited.
+- Session recording persists up to 500 rows from the primary result table per execution and labels capped executions as limited; secondary result tables are not retained.
 - Generated pivot queries currently require one cluster/database and conservative direct table-column lineage.
 - Scheduled automations run while Open Kusto Explorer is open and catch up at most one missed occurrence.
 - Every graph generation is limited to 25,000 entities and 100,000 relationships on both Desktop and Web.

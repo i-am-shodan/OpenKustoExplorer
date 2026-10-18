@@ -26,6 +26,7 @@ using OpenKustoExplorer.Application.Automations;
 using OpenKustoExplorer.Application.Diagnostics;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Graphs;
+using OpenKustoExplorer.Application.Local;
 using OpenKustoExplorer.Application.Sessions;
 using OpenKustoExplorer.Desktop.Appearance;
 using OpenKustoExplorer.Desktop.Controls;
@@ -43,6 +44,9 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private const double ActivityRailWidth = 48;
     private const double CompactLayoutBreakpoint = 1080;
     private const double CopilotPanelWidth = 440;
+    private const double ExplorerMaximumWidth = 600;
+    private const double ExplorerMinimumWidth = 220;
+    private const double MinimumQueryWorkspaceWidth = 420;
     private const double MobileLayoutBreakpoint = 620;
     private const int DashboardGridColumnCount = 48;
     private const int DashboardGridMaximumRowCount = 80;
@@ -120,6 +124,11 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private TabStrip? documentTabs;
     private KustoDocumentViewModel? draggedDocument;
     private Control? draggedDocumentTab;
+    private double explorerPaneWidth = 280;
+    private IPointer? explorerResizePointer;
+    private double explorerResizeStartPointerX;
+    private double explorerResizeStartWidth;
+    private Border? explorerResizeHandle;
     private int focusRegionIndex = -1;
     private Button? graphButton;
     private KustoGraphControl? graphCanvas;
@@ -198,7 +207,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private long pendingResultSearchOperationId;
     private string? pendingResultSearchText;
     private Task? performanceFixtureTask;
-    private int performanceRecordingNumber;
+    private string? performanceRecordingName;
     private ScrollViewer? resultScrollViewer;
     private TabControl? resultTabs;
     private ScrollBar? resultVerticalScrollBar;
@@ -208,8 +217,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private Button? sessionsButton;
     private ItemsControl? signedInUsersList;
     private RadioButton? systemThemeOption;
-    private TextBox? tabSearchBox;
-    private Border? tabSearchContainer;
+    private KustoTabSearchView? tabSearchView;
     private Slider? textZoomSlider;
     private TextBlock? textZoomValue;
     private Button? updateButton;
@@ -312,6 +320,11 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     /// Occurs when the user invokes an available host-managed update.
     /// </summary>
     internal event EventHandler? OpenUpdateRequested;
+
+    /// <summary>
+    /// Gets the current Explorer pane width for Browser interaction verification.
+    /// </summary>
+    internal double ExplorerPaneWidth => explorerPaneWidth;
 
     /// <summary>
     /// Releases editor event subscriptions owned by this window.
@@ -611,6 +624,30 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     }
 
     /// <summary>
+    /// Gets whether the fixture recording completed and its primary table is visible in Localhost Explorer.
+    /// </summary>
+    /// <returns><see langword="true"/> when recording and Explorer refresh both completed.</returns>
+    internal bool IsPerformanceRecordingReady()
+    {
+        if (performanceFixtureTask is not { IsCompletedSuccessfully: true }
+            || performanceRecordingName is null
+            || DataContext is not MainWindowViewModel viewModel
+            || viewModel.Recording.HasActiveRecording)
+        {
+            return false;
+        }
+
+        return viewModel.Clusters
+            .Where(cluster => cluster.IsLocalhost)
+            .SelectMany(cluster => cluster.Databases)
+            .Any(database => string.Equals(database.Name, performanceRecordingName, StringComparison.Ordinal)
+                && database.Tables.Any(table => string.Equals(
+                    table.Name,
+                    "Query_000001",
+                    StringComparison.Ordinal)));
+    }
+
+    /// <summary>
     /// Loads a deterministic query into the active document for a Browser fixture capture.
     /// </summary>
     /// <param name="queryText">The query text to load.</param>
@@ -695,8 +732,8 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             }
 
             await viewModel.Recording.OpenRecordingCommand.ExecuteAsync(null);
-            view.performanceRecordingNumber++;
-            viewModel.Recording.NewSessionName = $"Performance recording {view.performanceRecordingNumber:N0}";
+            view.performanceRecordingName = $"Performance recording {Guid.NewGuid():N}";
+            viewModel.Recording.NewSessionName = view.performanceRecordingName;
             await viewModel.Recording.StartRecordingCommand.ExecuteAsync(null);
             viewModel.ShowQueryWorkbenchCommand.Execute(null);
             viewModel.QueryText = queryText;
@@ -816,6 +853,24 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         };
     }
 
+    private static bool TryGetLocalDataFormat(string fileName, out KustoLocalDataFormat format)
+    {
+        string extension = Path.GetExtension(fileName).ToLowerInvariant();
+        format = extension switch
+        {
+            ".csv" => KustoLocalDataFormat.Csv,
+            ".tsv" => KustoLocalDataFormat.Tsv,
+            ".json" => KustoLocalDataFormat.Json,
+            ".jsonl" => KustoLocalDataFormat.JsonLines,
+            ".xlsx" or ".xls" or ".xlsb" => KustoLocalDataFormat.Excel,
+            ".parquet" => KustoLocalDataFormat.Parquet,
+            ".txt" => KustoLocalDataFormat.Text,
+            _ => default,
+        };
+        return extension is
+            ".csv" or ".tsv" or ".json" or ".jsonl" or ".xlsx" or ".xls" or ".xlsb" or ".parquet" or ".txt";
+    }
+
     private static void OnDashboardWidgetKeyDown(object? sender, KeyEventArgs eventArguments)
     {
         bool isMove = eventArguments.KeyModifiers == KeyModifiers.Alt;
@@ -880,6 +935,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             "next-result-page" => this.FindControl<Button>("NextResultPageButton"),
             "previous-result-page" => this.FindControl<Button>("PreviousResultPageButton"),
             "result-search" => this.FindControl<TextBox>("ResultSearchBox"),
+            "run-options" => this.FindControl<Button>("RunOptionsButton"),
             "sort-first-result-column" => this.GetVisualDescendants()
                 .OfType<Button>()
                 .FirstOrDefault(button => button.DataContext is KustoResultColumnViewModel { ColumnIndex: 0 }
@@ -1323,6 +1379,11 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private void OnImportDashboardClick(object? sender, RoutedEventArgs eventArguments)
     {
         _ = ImportDashboardAsync();
+    }
+
+    private void OnImportLocalDataClick(object? sender, RoutedEventArgs eventArguments)
+    {
+        _ = ImportLocalDataAsync();
     }
 
     private void OnExportDashboardClick(object? sender, RoutedEventArgs eventArguments)
@@ -1933,24 +1994,6 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         }
     }
 
-    private async void OnOpenRecordingClick(object? sender, RoutedEventArgs eventArguments)
-    {
-        _ = sender;
-        _ = eventArguments;
-        if (DataContext is MainWindowViewModel viewModel)
-        {
-            await viewModel.Recording.OpenRecordingCommand.ExecuteAsync(null);
-            Dispatcher.UIThread.Post(() => this
-                .GetVisualDescendants()
-                .OfType<TextBox>()
-                .FirstOrDefault(control => string.Equals(
-                    control.Name,
-                    "RecordingNameTextBox",
-                    StringComparison.Ordinal))?
-                .Focus());
-        }
-    }
-
     private void OnCloseRecordingClick(object? sender, RoutedEventArgs eventArguments)
     {
         _ = sender;
@@ -2100,16 +2143,13 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             return;
         }
 
-        if (DataContext is not MainWindowViewModel viewModel
-            || string.IsNullOrWhiteSpace(viewModel.Recording.DatabaseDirectoryPath))
-        {
-            return;
-        }
-
         try
         {
-            Directory.CreateDirectory(viewModel.Recording.DatabaseDirectoryPath);
-            _ = Process.Start(new ProcessStartInfo(viewModel.Recording.DatabaseDirectoryPath)
+            string localDataPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "OpenKustoExplorer");
+            Directory.CreateDirectory(localDataPath);
+            _ = Process.Start(new ProcessStartInfo(localDataPath)
             {
                 UseShellExecute = true,
             });
@@ -2154,6 +2194,15 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         }
     }
 
+    private void OnResultCellGotFocus(object? sender, FocusChangedEventArgs eventArguments)
+    {
+        if (sender is Control { DataContext: KustoResultCellViewModel cell }
+            && DataContext is MainWindowViewModel viewModel)
+        {
+            viewModel.SetResultContext(cell);
+        }
+    }
+
     private void OnResultCellPointerPressed(object? sender, PointerPressedEventArgs eventArguments)
     {
         if (sender is Control { DataContext: KustoResultCellViewModel cell } control
@@ -2187,6 +2236,11 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
         KustoResultCellViewModel? cell = (eventArguments.Source as Control)?.DataContext
             as KustoResultCellViewModel;
+        if (cell is null && sender is KustoResultGrid grid)
+        {
+            cell = grid.CurrentCell;
+        }
+
         if (cell is null
             && sender is ListBox { SelectedItem: KustoResultRowViewModel selectedRow }
             && selectedRow.Cells.Count > 0)
@@ -2271,7 +2325,15 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
     private void OnResultsListKeyDown(object? sender, KeyEventArgs eventArguments)
     {
-        _ = sender;
+        if (eventArguments.Key == Key.Enter
+            && eventArguments.KeyModifiers == KeyModifiers.None
+            && sender is KustoResultGrid { CurrentCell: { } cell }
+            && DataContext is MainWindowViewModel resultViewModel)
+        {
+            resultViewModel.OpenResultValue(cell);
+            eventArguments.Handled = true;
+            return;
+        }
 
         if (eventArguments.Key == Key.C
             && eventArguments.KeyModifiers == KeyModifiers.Control
@@ -2805,38 +2867,9 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         }
     }
 
-    private void OnTabSearchSelectionChanged(object? sender, SelectionChangedEventArgs eventArguments)
+    private void OnTabSearchCompleted(object? sender, EventArgs eventArguments)
     {
-        if (sender is ListBox { SelectedItem: KustoTabSearchResultViewModel result }
-            && DataContext is MainWindowViewModel viewModel)
-        {
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (ReferenceEquals(DataContext, viewModel))
-                {
-                    viewModel.SelectTabSearchResultCommand.Execute(result);
-                    queryEditor?.Focus();
-                }
-            });
-        }
-    }
-
-    private void OnTabSearchKeyDown(object? sender, KeyEventArgs eventArguments)
-    {
-        if (DataContext is MainWindowViewModel viewModel && eventArguments.Key == Key.Escape)
-        {
-            viewModel.CloseTabSearchCommand.Execute(null);
-            queryEditor?.Focus();
-            eventArguments.Handled = true;
-        }
-        else if (DataContext is MainWindowViewModel searchViewModel
-            && eventArguments.Key == Key.Enter
-            && searchViewModel.TabSearchResults.FirstOrDefault() is { } firstResult)
-        {
-            searchViewModel.SelectTabSearchResultCommand.Execute(firstResult);
-            queryEditor?.Focus();
-            eventArguments.Handled = true;
-        }
+        queryEditor?.Focus();
     }
 
     private void OnLightThemeChecked(object? sender, RoutedEventArgs eventArguments)
@@ -2857,6 +2890,14 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs eventArguments)
     {
+        if (ModalDialog.HasOpenDialog(this))
+        {
+            eventArguments.Handled = TryCloseAutomationDeletion(eventArguments)
+                || TryCloseRecordingDialog(eventArguments)
+                || TryCloseSettings(eventArguments);
+            return;
+        }
+
         bool handled = TryHandleGlobalShortcut(eventArguments)
             || TryHandleDocumentShortcut(eventArguments)
             || TryHandlePanelShortcut(eventArguments)
@@ -2890,8 +2931,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             && eventArguments.Key == Key.F
             && eventArguments.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
         {
-            tabSearchBox?.Focus();
-            tabSearchBox?.SelectAll();
+            tabSearchView?.FocusSearch();
             handled = true;
         }
         else if (!handled
@@ -2942,6 +2982,19 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         return requestsRun || requestsCancellation;
     }
 
+    private bool TryCloseAutomationDeletion(KeyEventArgs eventArguments)
+    {
+        if (eventArguments.Key == Key.Escape
+            && eventArguments.KeyModifiers == KeyModifiers.None
+            && DataContext is MainWindowViewModel { IsDeleteAutomationOpen: true } viewModel)
+        {
+            viewModel.CloseDeleteAutomationCommand.Execute(null);
+            return true;
+        }
+
+        return false;
+    }
+
     private bool TryCloseRecordingDialog(KeyEventArgs eventArguments)
     {
         bool requestsClose = eventArguments.Key == Key.Escape
@@ -2949,13 +3002,6 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         if (!requestsClose || DataContext is not MainWindowViewModel viewModel)
         {
             return false;
-        }
-
-        if (viewModel.Recording.IsDatabaseRecoveryOpen)
-        {
-            viewModel.Recording.CancelDatabaseRecoveryCommand.Execute(null);
-            sessionsButton?.Focus();
-            return true;
         }
 
         if (viewModel.Recording.IsRecordingDialogOpen)
@@ -3321,6 +3367,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         graphCypherEditor = FindRequiredControl<TextBox>("GraphCypherEditor");
         graphSearch = FindRequiredControl<TextBox>("GraphSearch");
         graphViewport = FindRequiredControl<Grid>("GraphViewport");
+        explorerResizeHandle = FindRequiredControl<Border>("ExplorerResizeHandle");
         headerBrand = FindRequiredControl<StackPanel>("HeaderBrand");
         headerDivider = FindRequiredControl<Border>("HeaderDivider");
         highContrastNotice = FindRequiredControl<Border>("HighContrastNotice");
@@ -3384,8 +3431,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         settingsTextZoomValue = FindRequiredControl<TextBlock>("SettingsTextZoomValue");
         signedInUsersList = FindRequiredControl<ItemsControl>("SignedInUsersList");
         systemThemeOption = FindRequiredControl<RadioButton>("SystemThemeOption");
-        tabSearchBox = FindRequiredControl<TextBox>("TabSearchBox");
-        tabSearchContainer = FindRequiredControl<Border>("TabSearchContainer");
+        tabSearchView = FindRequiredControl<KustoTabSearchView>("TabSearch");
         textZoomSlider = FindRequiredControl<Slider>("TextZoomSlider");
         textZoomValue = FindRequiredControl<TextBlock>("TextZoomValue");
         updateButton = FindRequiredControl<Button>("UpdateButton");
@@ -3715,6 +3761,57 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             {
                 viewModel.ReportActionStatus($"Dashboard import failed: {exception.Message}");
             }
+        }
+    }
+
+    private async Task ImportLocalDataAsync()
+    {
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        try
+        {
+            FilePickerFileType fileType = new("Tabular data")
+            {
+                Patterns = ["*.csv", "*.tsv", "*.json", "*.jsonl", "*.xlsx", "*.xls", "*.xlsb", "*.parquet", "*.txt"],
+            };
+            IReadOnlyList<IStorageFile> files = await GetRequiredTopLevel().StorageProvider.OpenFilePickerAsync(
+                new FilePickerOpenOptions
+                {
+                    Title = "Import data into Localhost",
+                    AllowMultiple = true,
+                    FileTypeFilter = [fileType],
+                });
+            foreach (IStorageFile file in files)
+            {
+                if (!TryGetLocalDataFormat(file.Name, out KustoLocalDataFormat format))
+                {
+                    viewModel.ReportActionStatus($"Unsupported data format: {file.Name}");
+                    continue;
+                }
+
+                await using Stream stream = await file.OpenReadAsync();
+                await viewModel.ImportLocalDataAsync(
+                    stream,
+                    file.Name,
+                    format,
+                    automationCancellationSource.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // File-picker cancellation and application shutdown are expected.
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or InvalidDataException
+            or InvalidOperationException
+            or ArgumentException
+            or JsonException)
+        {
+            viewModel.ReportActionStatus($"Localhost import failed: {exception.Message}");
         }
     }
 
@@ -4173,20 +4270,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private void UpdateResponsiveLayout(double width)
     {
         UpdateHeaderLayout(width);
-
-        if (navigationSplitView is not null)
-        {
-            bool useNarrowLayout = width < CompactLayoutBreakpoint;
-            if (isNarrowLayout != useNarrowLayout)
-            {
-                isNarrowLayout = useNarrowLayout;
-                navigationSplitView.DisplayMode = useNarrowLayout
-                    ? SplitViewDisplayMode.Overlay
-                    : SplitViewDisplayMode.Inline;
-                navigationSplitView.IsPaneOpen = !useNarrowLayout;
-                Classes.Set("explorerOpen", navigationSplitView.IsPaneOpen);
-            }
-        }
+        UpdateExplorerLayout(width);
 
         if (copilotPanel is not null)
         {
@@ -4204,6 +4288,101 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         UpdatePertinentValuesLayout(width);
     }
 
+    private void UpdateExplorerLayout(double width)
+    {
+        if (navigationSplitView is null)
+        {
+            return;
+        }
+
+        bool useNarrowLayout = width < CompactLayoutBreakpoint;
+        if (isNarrowLayout != useNarrowLayout)
+        {
+            isNarrowLayout = useNarrowLayout;
+            navigationSplitView.DisplayMode = useNarrowLayout
+                ? SplitViewDisplayMode.Overlay
+                : SplitViewDisplayMode.Inline;
+            navigationSplitView.IsPaneOpen = !useNarrowLayout;
+            Classes.Set("explorerOpen", navigationSplitView.IsPaneOpen);
+        }
+
+        navigationSplitView.OpenPaneLength = useNarrowLayout
+            ? Math.Min(explorerPaneWidth, Math.Max(0, width - ActivityRailWidth))
+            : explorerPaneWidth;
+        if (explorerResizeHandle is not null)
+        {
+            explorerResizeHandle.IsVisible = !useNarrowLayout;
+        }
+    }
+
+    private void OnExplorerResizePointerPressed(
+        object? sender,
+        PointerPressedEventArgs eventArguments)
+    {
+        if (isNarrowLayout
+            || navigationSplitView is null
+            || sender is not Control control
+            || eventArguments.GetCurrentPoint(control).Properties.PointerUpdateKind
+                != PointerUpdateKind.LeftButtonPressed)
+        {
+            return;
+        }
+
+        explorerResizePointer = eventArguments.Pointer;
+        explorerResizeStartPointerX = eventArguments.GetPosition(this).X;
+        explorerResizeStartWidth = navigationSplitView.OpenPaneLength;
+        eventArguments.Pointer.Capture(control);
+        eventArguments.Handled = true;
+    }
+
+    private void OnExplorerResizePointerMoved(object? sender, PointerEventArgs eventArguments)
+    {
+        if (eventArguments.Pointer != explorerResizePointer || navigationSplitView is null)
+        {
+            return;
+        }
+
+        double requestedWidth = explorerResizeStartWidth
+            + eventArguments.GetPosition(this).X
+            - explorerResizeStartPointerX;
+        double dockedCopilotWidth = copilotPanel?.IsVisible == true
+            && Grid.GetColumn(copilotPanel) == 2
+                ? CopilotPanelWidth
+                : 0;
+        double availableWidth = Math.Max(
+            ExplorerMinimumWidth,
+            Bounds.Width - ActivityRailWidth - MinimumQueryWorkspaceWidth - dockedCopilotWidth);
+        explorerPaneWidth = Math.Clamp(
+            requestedWidth,
+            ExplorerMinimumWidth,
+            Math.Min(ExplorerMaximumWidth, availableWidth));
+        navigationSplitView.OpenPaneLength = explorerPaneWidth;
+        eventArguments.Handled = true;
+    }
+
+    private void OnExplorerResizePointerReleased(object? sender, PointerReleasedEventArgs eventArguments)
+    {
+        if (eventArguments.Pointer == explorerResizePointer)
+        {
+            EndExplorerResize();
+            eventArguments.Handled = true;
+        }
+    }
+
+    private void OnExplorerResizePointerCaptureLost(
+        object? sender,
+        PointerCaptureLostEventArgs eventArguments)
+    {
+        EndExplorerResize();
+    }
+
+    private void EndExplorerResize()
+    {
+        IPointer? pointer = explorerResizePointer;
+        explorerResizePointer = null;
+        pointer?.Capture(null);
+    }
+
     private void UpdateHeaderLayout(double width)
     {
         bool useMobileLayout = width < MobileLayoutBreakpoint;
@@ -4217,10 +4396,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             headerDivider.IsVisible = !useMobileLayout;
         }
 
-        if (tabSearchContainer is not null)
-        {
-            tabSearchContainer.Width = useMobileLayout ? 220 : 320;
-        }
+        tabSearchView?.SetViewportWidth(width, useMobileLayout);
     }
 
     private void UpdatePertinentValuesLayout(double width)

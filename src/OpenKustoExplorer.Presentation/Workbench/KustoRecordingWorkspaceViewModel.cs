@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Diagnostics;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Language;
@@ -33,7 +34,6 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     private KustoRecordedExecutionViewModel? executionBeingRenamed;
     private bool isAppendMode;
     private bool isChainGenerationDialogOpen;
-    private bool isDatabaseRecoveryOpen;
     private bool isDeleteConfirmationOpen;
     private bool isDeleteExecutionConfirmationOpen;
     private bool isExportConfirmationOpen;
@@ -45,6 +45,7 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     private string newSessionName = string.Empty;
     private KustoRecordedExecutionViewModel? observedExecution;
     private string recordingErrorText = string.Empty;
+    private string recordingStatusText = string.Empty;
     private string renameExecutionErrorText = string.Empty;
     private string renameExecutionName = string.Empty;
     private KustoRecordedSessionViewModel? selectedSession;
@@ -53,8 +54,6 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     private KustoResultCellViewModel? contextCell;
     private string chainGenerationGuidanceText = string.Empty;
     private string chainGenerationDialogMessage = string.Empty;
-    private string databaseRecoveryErrorText = string.Empty;
-    private string databaseRecoveryMessage = string.Empty;
     private string generatedQueryText = string.Empty;
 
     /// <summary>
@@ -107,8 +106,6 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => IsAvailable && !IsLoading);
         OpenExportSessionCommand = new RelayCommand(OpenExportSession, () => CanExportSelectedSession);
         CancelExportSessionCommand = new RelayCommand(() => IsExportConfirmationOpen = false);
-        CancelDatabaseRecoveryCommand = new RelayCommand(CancelDatabaseRecovery);
-        ResetDatabaseCommand = new AsyncRelayCommand(ResetDatabaseAsync, () => CanResetDatabase);
         SelectSessionCommand = new AsyncRelayCommand<KustoRecordedSessionSummaryViewModel>(SelectSessionAsync);
         OpenDeleteSessionCommand = new RelayCommand(OpenDeleteSession, () => CanDeleteSelectedSession);
         CancelDeleteSessionCommand = new RelayCommand(() => IsDeleteConfirmationOpen = false);
@@ -257,51 +254,21 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets a value indicating whether a recording error is visible.</summary>
     public bool HasRecordingError => RecordingErrorText.Length > 0;
 
-    /// <summary>Gets the directory containing recorded-session storage.</summary>
-    public string DatabaseDirectoryPath =>
-        (store as IKustoRecordedSessionStoreMaintenance)?.DatabaseDirectoryPath ?? string.Empty;
-
-    /// <summary>Gets the incompatible-database recovery guidance.</summary>
-    public string DatabaseRecoveryMessage
+    /// <summary>Gets concise feedback for the latest recording operation.</summary>
+    public string RecordingStatusText
     {
-        get => databaseRecoveryMessage;
-        private set => SetProperty(ref databaseRecoveryMessage, value);
-    }
-
-    /// <summary>Gets the latest database reset failure.</summary>
-    public string DatabaseRecoveryErrorText
-    {
-        get => databaseRecoveryErrorText;
+        get => recordingStatusText;
         private set
         {
-            if (SetProperty(ref databaseRecoveryErrorText, value))
+            if (SetProperty(ref recordingStatusText, value))
             {
-                OnPropertyChanged(nameof(HasDatabaseRecoveryError));
+                OnPropertyChanged(nameof(HasRecordingStatus));
             }
         }
     }
 
-    /// <summary>Gets a value indicating whether database reset failed.</summary>
-    public bool HasDatabaseRecoveryError => DatabaseRecoveryErrorText.Length > 0;
-
-    /// <summary>Gets a value indicating whether incompatible storage recovery is visible.</summary>
-    public bool IsDatabaseRecoveryOpen
-    {
-        get => isDatabaseRecoveryOpen;
-        private set
-        {
-            if (SetProperty(ref isDatabaseRecoveryOpen, value))
-            {
-                OnPropertyChanged(nameof(CanResetDatabase));
-                ResetDatabaseCommand.NotifyCanExecuteChanged();
-            }
-        }
-    }
-
-    /// <summary>Gets a value indicating whether incompatible storage can be reset.</summary>
-    public bool CanResetDatabase => IsDatabaseRecoveryOpen
-        && !IsLoading
-        && store is IKustoRecordedSessionStoreMaintenance;
+    /// <summary>Gets a value indicating whether recording operation feedback is visible.</summary>
+    public bool HasRecordingStatus => RecordingStatusText.Length > 0;
 
     /// <summary>Gets a value indicating whether session data is loading.</summary>
     public bool IsLoading
@@ -315,8 +282,6 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
                 OnPropertyChanged(nameof(CanImportSession));
                 OnPropertyChanged(nameof(CanExportSelectedSession));
                 OpenExportSessionCommand.NotifyCanExecuteChanged();
-                OnPropertyChanged(nameof(CanResetDatabase));
-                ResetDatabaseCommand.NotifyCanExecuteChanged();
             }
         }
     }
@@ -605,12 +570,6 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets the command that cancels recorded-session export.</summary>
     public IRelayCommand CancelExportSessionCommand { get; }
 
-    /// <summary>Gets the command that dismisses incompatible-database recovery.</summary>
-    public IRelayCommand CancelDatabaseRecoveryCommand { get; }
-
-    /// <summary>Gets the command that permanently replaces incompatible recorded-session storage.</summary>
-    public IAsyncRelayCommand ResetDatabaseCommand { get; }
-
     /// <summary>Gets the command that loads one selected session.</summary>
     public IAsyncRelayCommand<KustoRecordedSessionSummaryViewModel> SelectSessionCommand { get; }
 
@@ -686,6 +645,39 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
         DateTimeOffset startedAtUtc,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        return await BeginExecutionAsync(
+            documentId,
+            documentTitle,
+            request.Target,
+            request.QueryText,
+            databaseSchema,
+            startedAtUtc,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Begins recording one manual query against an explicit ADX or Localhost target.
+    /// </summary>
+    /// <param name="documentId">The source document identifier.</param>
+    /// <param name="documentTitle">The source document title.</param>
+    /// <param name="target">The executed provider target.</param>
+    /// <param name="queryText">The executed query text.</param>
+    /// <param name="databaseSchema">The active database schema.</param>
+    /// <param name="startedAtUtc">The UTC execution start.</param>
+    /// <param name="cancellationToken">Cancels persistence.</param>
+    /// <returns>The recorded execution identifier, or <see langword="null"/> when not recording.</returns>
+    public async Task<Guid?> BeginExecutionAsync(
+        Guid documentId,
+        string documentTitle,
+        KustoDataSourceTarget target,
+        string queryText,
+        KustoDatabaseSchema databaseSchema,
+        DateTimeOffset startedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentException.ThrowIfNullOrWhiteSpace(queryText);
         if (store is null || interestExtractor is null || relationExtractor is null)
         {
             return null;
@@ -700,11 +692,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
             }
 
             IReadOnlyList<KustoPredicateInterest> interests = interestExtractor.Extract(
-                request.QueryText,
+                queryText,
                 databaseSchema,
                 cancellationToken);
             KustoRecordedRelationDescriptor? relation = relationExtractor.Extract(
-                request.QueryText,
+                queryText,
                 databaseSchema,
                 cancellationToken);
             Guid executionId = await store.BeginExecutionAsync(
@@ -712,7 +704,8 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
                     activePeriod.Id,
                     documentId,
                     documentTitle,
-                    request,
+                    target,
+                    queryText,
                     startedAtUtc,
                     interests,
                     relation),
@@ -1266,18 +1259,25 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
 
     private async Task OpenRecordingAsync(CancellationToken cancellationToken)
     {
-        NewSessionName = $"Investigation {timeProvider.GetLocalNow():yyyy-MM-dd HHmm}";
-        RecordingErrorText = string.Empty;
-        IsAppendMode = false;
-        IsRecordingDialogOpen = true;
-
+        RecordingStatusText = "Loading recording sessions";
+        await RecordingOperationGate.WaitAsync(cancellationToken);
         try
         {
+            NewSessionName = $"Investigation {timeProvider.GetLocalNow():yyyy-MM-dd HHmm}";
+            RecordingErrorText = string.Empty;
+            IsAppendMode = false;
+            IsRecordingDialogOpen = true;
             await RefreshAsync(cancellationToken);
+            RecordingStatusText = "Ready to start recording";
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             RecordingErrorText = exception.Message;
+            RecordingStatusText = "Could not open recording setup";
+        }
+        finally
+        {
+            RecordingOperationGate.Release();
         }
     }
 
@@ -1331,6 +1331,7 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
             return;
         }
 
+        RecordingStatusText = "Starting recording";
         await RecordingOperationGate.WaitAsync(cancellationToken);
         try
         {
@@ -1357,6 +1358,7 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
 
             IsRecordingDialogOpen = false;
             RecordingErrorText = string.Empty;
+            RecordingStatusText = $"Recording {activeSessionName}";
             ActiveInterestsChanged?.Invoke(this, EventArgs.Empty);
             NotifyRecordingStateChanged();
             await RefreshAsync(cancellationToken);
@@ -1364,6 +1366,7 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             RecordingErrorText = exception.Message;
+            RecordingStatusText = "Could not start recording";
         }
         finally
         {
@@ -1468,6 +1471,8 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
             return;
         }
 
+        string stoppedSessionName = activeSessionName;
+        RecordingStatusText = $"Stopping {stoppedSessionName}";
         await RecordingOperationGate.WaitAsync(cancellationToken);
         try
         {
@@ -1487,6 +1492,7 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
             activeManualInterestValues.Clear();
             ActiveInterestsChanged?.Invoke(this, EventArgs.Empty);
             NotifyRecordingStateChanged();
+            RecordingStatusText = $"Stopped recording {stoppedSessionName}";
             if (isWorkspaceActive)
             {
                 await RefreshAsync(cancellationToken);
@@ -1499,6 +1505,7 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             RecordingErrorText = exception.Message;
+            RecordingStatusText = $"Could not stop recording {stoppedSessionName}";
         }
         finally
         {
@@ -1524,9 +1531,6 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
             Guid? selectedId = requestedSessionId ?? activeSessionId ?? SelectedSessionSummary?.Id;
             IReadOnlyList<KustoRecordedSessionSummary> summaries = await store
                 .GetSessionsAsync(cancellationToken);
-            IsDatabaseRecoveryOpen = false;
-            DatabaseRecoveryMessage = string.Empty;
-            DatabaseRecoveryErrorText = string.Empty;
             Sessions.Clear();
             foreach (KustoRecordedSessionSummary summary in summaries)
             {
@@ -1549,59 +1553,9 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
 
             isLoaded = true;
         }
-        catch (KustoRecordedSessionDatabaseVersionException exception)
-        {
-            Sessions.Clear();
-            SelectedAppendSession = null;
-            SelectedSessionSummary = null;
-            SelectedSession = null;
-            OnPropertyChanged(nameof(HasSessions));
-            DatabaseRecoveryMessage =
-                $"This database uses pre-release schema version {exception.DatabaseVersion}; "
-                + $"this build supports version {exception.SupportedVersion}. Remove it to create empty storage.";
-            DatabaseRecoveryErrorText = string.Empty;
-            IsDatabaseRecoveryOpen = true;
-            isLoaded = true;
-        }
         finally
         {
             IsLoading = false;
-        }
-    }
-
-    private void CancelDatabaseRecovery()
-    {
-        IsDatabaseRecoveryOpen = false;
-        DatabaseRecoveryErrorText = string.Empty;
-    }
-
-    private async Task ResetDatabaseAsync(CancellationToken cancellationToken)
-    {
-        if (store is not IKustoRecordedSessionStoreMaintenance maintenance)
-        {
-            return;
-        }
-
-        IsLoading = true;
-        DatabaseRecoveryErrorText = string.Empty;
-        try
-        {
-            await maintenance.ResetDatabaseAsync(cancellationToken);
-            IsDatabaseRecoveryOpen = false;
-            DatabaseRecoveryMessage = string.Empty;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            DatabaseRecoveryErrorText = exception.Message;
-        }
-        finally
-        {
-            IsLoading = false;
-        }
-
-        if (!IsDatabaseRecoveryOpen)
-        {
-            await RefreshAsync(cancellationToken);
         }
     }
 
@@ -1614,16 +1568,19 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
             return;
         }
 
-        Guid? selectedExecutionId = SelectedSession?.Id == summary.Id
-            ? SelectedSession.SelectedExecution?.Id
-            : null;
-        int? selectedTableOrdinal = SelectedSession?.Id == summary.Id
-            ? SelectedSession.SelectedExecution?.SelectedTable?.TableOrdinal
-            : null;
-        KustoRecordedValueCoordinate? selectedCoordinate = SelectedSession?.Id == summary.Id
-            ? TryGetContextCoordinate()
-            : null;
-        bool changedSession = SelectedSession?.Id != summary.Id;
+        Guid? selectedExecutionId = null;
+        int? selectedTableOrdinal = null;
+        KustoRecordedValueCoordinate? selectedCoordinate = null;
+        bool changedSession = true;
+        if (SelectedSession is { } previousSession && previousSession.Id == summary.Id)
+        {
+            changedSession = false;
+            KustoRecordedExecutionViewModel? previousExecution = previousSession.SelectedExecution;
+            selectedExecutionId = previousExecution?.Id;
+            selectedTableOrdinal = previousExecution?.SelectedTable?.TableOrdinal;
+            selectedCoordinate = TryGetContextCoordinate();
+        }
+
         contextCell?.SetActionTarget(false);
         SelectedSessionSummary = summary;
         KustoRecordedSession? session = await store.GetSessionAsync(summary.Id, cancellationToken);

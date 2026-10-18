@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Execution;
+using OpenKustoExplorer.Application.Language;
 using OpenKustoExplorer.Kusto.Execution;
 
 namespace OpenKustoExplorer.Infrastructure.Tests.Execution;
@@ -35,6 +36,48 @@ public sealed class KustoExecutionServiceTests
                 new Uri("https://help.kusto.windows.net"),
                 "Samples",
                 "print Value=42")));
+
+        Assert.Contains("size limit", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Verifies graph error responses obey the same buffering limit as tabular responses.
+    /// </summary>
+    /// <param name="statusCode">The unsuccessful response status.</param>
+    /// <returns>A task that completes after the response is rejected.</returns>
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task ExecuteGraphAsyncRejectsOversizedErrorResponse(HttpStatusCode statusCode)
+    {
+        const string Query = "Edges | make-graph Source --> Target";
+        using CapturingHandler handler = new("{}")
+        {
+            ResponseContentLength = KustoExecutionService.MaximumRestResponseByteCount + 1L,
+            ResponseStatusCode = statusCode,
+        };
+        using HttpClient httpClient = new(handler);
+        KustoExecutionService service = new(
+            httpClient,
+            new RecordingTokenProvider(),
+            new HttpsKustoEndpointPolicy());
+        KustoGraphQueryPlan plan = new(
+            new KustoQuerySelection(Query, 0, Query.Length),
+            KustoGraphSourceKind.MakeGraph,
+            Query,
+            "Nodes",
+            "Edges",
+            "NodeHash",
+            "SourceHash",
+            "TargetHash",
+            "Source",
+            "Target");
+
+        InvalidDataException exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            service.ExecuteGraphAsync(
+                new KustoQueryRequest(new Uri("https://help.kusto.windows.net"), "Samples", Query),
+                plan,
+                new RejectingGraphSink()));
 
         Assert.Contains("size limit", exception.Message, StringComparison.Ordinal);
     }
@@ -80,6 +123,46 @@ public sealed class KustoExecutionServiceTests
         Assert.Equal(KustoExecutionService.MaximumResultRowCount, options.GetProperty("truncationmaxrecords").GetInt32());
         Assert.True(options.GetProperty("request_readonly").GetBoolean());
         Assert.Equal("42", Assert.Single(Assert.Single(result.Tables).Rows).Values[0]);
+    }
+
+    /// <summary>
+    /// Verifies typed parameter values are sent through request properties rather than query rewriting.
+    /// </summary>
+    /// <returns>A task that completes after the request body is inspected.</returns>
+    [Fact]
+    public async Task ExecuteAsyncWritesTypedQueryParametersIntoProperties()
+    {
+        const string Query = "declare query_parameters(start:datetime, region:string); Events | where Timestamp >= start and Region == region | count";
+        const string Response = """
+            {
+              "Tables": [{
+                "TableName": "PrimaryResult",
+                "Columns": [{ "ColumnName": "Count", "ColumnType": "long" }],
+                "Rows": [[1]]
+              }]
+            }
+            """;
+        using CapturingHandler handler = new(Response);
+        using HttpClient httpClient = new(handler);
+        KustoExecutionService service = new(
+            httpClient,
+            new RecordingTokenProvider(),
+            new HttpsKustoEndpointPolicy());
+
+        await service.ExecuteAsync(new KustoQueryRequest(
+            new Uri("https://help.kusto.windows.net"),
+            "Samples",
+            Query,
+            [
+                new KustoQueryParameter("start", "datetime", "datetime(2026-10-15T00:00:00Z)"),
+                new KustoQueryParameter("region", "string", "'west'"),
+            ]));
+
+        using JsonDocument requestBody = JsonDocument.Parse(handler.RequestBody);
+        Assert.Equal(Query, requestBody.RootElement.GetProperty("csl").GetString());
+        JsonElement parameters = requestBody.RootElement.GetProperty("properties").GetProperty("Parameters");
+        Assert.Equal("datetime(2026-10-15T00:00:00Z)", parameters.GetProperty("start").GetString());
+        Assert.Equal("'west'", parameters.GetProperty("region").GetString());
     }
 
     /// <summary>
@@ -174,6 +257,8 @@ public sealed class KustoExecutionServiceTests
 
         internal long? ResponseContentLength { get; init; }
 
+        internal HttpStatusCode ResponseStatusCode { get; init; } = HttpStatusCode.OK;
+
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
@@ -185,10 +270,20 @@ public sealed class KustoExecutionServiceTests
             RequestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
             StringContent content = new(response, Encoding.UTF8, "application/json");
             content.Headers.ContentLength = ResponseContentLength;
-            return new HttpResponseMessage(HttpStatusCode.OK)
+            return new HttpResponseMessage(ResponseStatusCode)
             {
                 Content = content,
             };
+        }
+    }
+
+    private sealed class RejectingGraphSink : IKustoGraphExportSink
+    {
+        public ValueTask WriteBatchAsync(
+            KustoGraphExportBatch batch,
+            CancellationToken cancellationToken = default)
+        {
+            throw new InvalidOperationException("Graph error responses must not produce data.");
         }
     }
 

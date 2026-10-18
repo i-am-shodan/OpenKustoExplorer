@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Domain.Schema;
 
@@ -10,6 +11,7 @@ namespace OpenKustoExplorer.Presentation.Workbench;
 /// </summary>
 public sealed class KustoDatabaseViewModel : ObservableObject
 {
+    private readonly Action<KustoDatabaseViewModel, SchemaTableViewModel>? removeTableAction;
     private bool isLoading;
     private KustoDatabaseSchema? schema;
     private string statusText;
@@ -20,18 +22,43 @@ public sealed class KustoDatabaseViewModel : ObservableObject
     /// <param name="clusterUri">The owning cluster URI.</param>
     /// <param name="connection">The persisted database connection.</param>
     internal KustoDatabaseViewModel(Uri clusterUri, KustoDatabaseConnection connection)
+        : this(
+            KustoDataSourceTarget.CreateAdx(clusterUri, connection?.Name ?? string.Empty),
+            connection!,
+            null,
+            null)
     {
-        ArgumentNullException.ThrowIfNull(clusterUri);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="KustoDatabaseViewModel"/> class.
+    /// </summary>
+    /// <param name="target">The explicit ADX or Localhost database target.</param>
+    /// <param name="connection">The database metadata and optional cached schema.</param>
+    /// <param name="removeAction">The optional Localhost database removal action.</param>
+    /// <param name="removeTableAction">The optional Localhost table removal action.</param>
+    internal KustoDatabaseViewModel(
+        KustoDataSourceTarget target,
+        KustoDatabaseConnection connection,
+        Action<KustoDatabaseViewModel>? removeAction = null,
+        Action<KustoDatabaseViewModel, SchemaTableViewModel>? removeTableAction = null)
+    {
+        ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(connection);
 
-        ClusterUri = clusterUri;
+        Target = target;
         Name = connection.Name;
         DisplayName = connection.DisplayName;
+        this.removeTableAction = removeTableAction;
         Tables = new ObservableCollection<SchemaTableViewModel>();
         VisibleTables = new ObservableCollection<SchemaTableViewModel>();
         Functions = new ObservableCollection<SchemaFunctionViewModel>();
         VisibleSchemaItems = new ObservableCollection<object>();
         statusText = connection.Schema is null ? "Select to load schema" : "Schema cached";
+        CanRemove = removeAction is not null;
+        RemoveCommand = new RelayCommand(
+            () => removeAction?.Invoke(this),
+            () => CanRemove);
 
         if (connection.Schema is not null)
         {
@@ -42,7 +69,23 @@ public sealed class KustoDatabaseViewModel : ObservableObject
     /// <summary>
     /// Gets the absolute cluster URI.
     /// </summary>
-    public Uri ClusterUri { get; }
+    public Uri ClusterUri => Target.ClusterUri
+        ?? throw new InvalidOperationException("The Localhost database does not have a network cluster URI.");
+
+    /// <summary>
+    /// Gets the explicit ADX or Localhost database target.
+    /// </summary>
+    public KustoDataSourceTarget Target { get; }
+
+    /// <summary>
+    /// Gets the owning cluster host or reserved Localhost name.
+    /// </summary>
+    public string ClusterName => Target.ClusterName;
+
+    /// <summary>
+    /// Gets a value indicating whether this database belongs to the virtual Localhost cluster.
+    /// </summary>
+    public bool IsLocalhost => Target.Kind == KustoDataSourceKind.Localhost;
 
     /// <summary>
     /// Gets the case-sensitive database name used by Kusto requests.
@@ -53,6 +96,16 @@ public sealed class KustoDatabaseViewModel : ObservableObject
     /// Gets the preferred database display name.
     /// </summary>
     public string DisplayName { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether this Localhost database can be removed.
+    /// </summary>
+    public bool CanRemove { get; }
+
+    /// <summary>
+    /// Gets the command that opens removal confirmation for this database.
+    /// </summary>
+    public IRelayCommand RemoveCommand { get; }
 
     /// <summary>
     /// Gets the loaded tables.
@@ -156,7 +209,10 @@ public sealed class KustoDatabaseViewModel : ObservableObject
 
         foreach (KustoTableSchema table in databaseSchema.Tables)
         {
-            Tables.Add(new SchemaTableViewModel(table));
+            Action<SchemaTableViewModel>? removeAction = removeTableAction is null
+                ? null
+                : tableViewModel => removeTableAction(this, tableViewModel);
+            Tables.Add(new SchemaTableViewModel(table, removeAction));
         }
 
         foreach (KustoFunctionSchema function in databaseSchema.Functions)

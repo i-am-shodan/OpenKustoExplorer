@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <AvaloniaBrowserVersion Condition="'$(AvaloniaBrowserVersion)' == ''">12.1.2</AvaloniaBrowserVersion>
+    <AvaloniaBrowserVersion Condition="'$(AvaloniaBrowserVersion)' == ''">12.1.4</AvaloniaBrowserVersion>
     <AvaloniaBrowserPackageRoot>$(NuGetPackageRoot)avalonia.browser\$(AvaloniaBrowserVersion)</AvaloniaBrowserPackageRoot>
   </PropertyGroup>
 

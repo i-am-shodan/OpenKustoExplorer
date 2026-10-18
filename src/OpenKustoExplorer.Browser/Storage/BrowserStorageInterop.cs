@@ -25,6 +25,15 @@ internal static partial class BrowserStorageInterop
     internal static partial Task PreserveInvalidAsync(string partition, string name, string json);
 
     /// <summary>
+    /// Deletes one partitioned catalog record when it exists.
+    /// </summary>
+    /// <param name="partition">The authenticated account partition.</param>
+    /// <param name="name">The stable record name.</param>
+    /// <returns>A task that completes after deletion commits.</returns>
+    [JSImport("globalThis.openKustoExplorerStorageDelete")]
+    internal static partial Task DeleteAsync(string partition, string name);
+
+    /// <summary>
     /// Queues archival of invalid synchronous settings and removes them from active local storage.
     /// </summary>
     /// <param name="partition">The authenticated browser-storage partition.</param>
