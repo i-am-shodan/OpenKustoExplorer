@@ -725,6 +725,46 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     }
 
     /// <summary>
+    /// Publishes an explicitly reviewed new dashboard through the same owner as manual edits.
+    /// </summary>
+    /// <param name="definition">The exact reviewed proposal with its stable commit identifier.</param>
+    /// <param name="cancellationToken">Cancels waiting for persistence.</param>
+    /// <returns>A task that completes only after the catalogue is durable.</returns>
+    public async Task PublishReviewedDashboardAsync(KustoDashboard definition, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        await saveGate.WaitAsync(cancellationToken);
+        KustoDashboardViewModel? created = null;
+        try
+        {
+            if (Dashboards.Any(dashboard => dashboard.Id == definition.Id))
+            {
+                return;
+            }
+
+            created = CreateDashboardViewModel(definition);
+            Dashboards.Add(created);
+            await dashboardStore.SaveAsync(new KustoDashboardCatalog(Dashboards.Select(dashboard => dashboard.CreateDefinition())), cancellationToken);
+            SelectedDashboard = created;
+            OnPropertyChanged(nameof(ShowEmptyState));
+            SaveErrorChanged?.Invoke(null);
+        }
+        catch
+        {
+            if (created is not null && Dashboards.Remove(created))
+            {
+                created.Dispose();
+            }
+
+            throw;
+        }
+        finally
+        {
+            saveGate.Release();
+        }
+    }
+
+    /// <summary>
     /// Opens creation of a widget using the current query context.
     /// </summary>
     /// <param name="title">The suggested widget title.</param>

@@ -1,6 +1,10 @@
+using System.ClientModel;
+using System.ClientModel.Primitives;
 using System.ComponentModel;
+using System.Net;
 using System.Text;
 using System.Text.Json;
+using Azure.Core;
 using GitHub.Copilot;
 using KustoLoco.Core.Console;
 using KustoLoco.Core.Evaluation;
@@ -8,6 +12,7 @@ using KustoLoco.Core.Settings;
 using KustoLoco.FileFormats;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
+using OpenKustoExplorer.Agents;
 using OpenKustoExplorer.Application.Dashboards;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Graphs;
@@ -36,8 +41,28 @@ namespace OpenKustoExplorer.AotSmoke;
 /// </summary>
 internal static class Program
 {
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args is ["--agent-mcp-fixture", string receiptPath])
+        {
+            AgentMcpSmokeServer.RunAsync(receiptPath).GetAwaiter().GetResult();
+            return 0;
+        }
+
+        if (args is ["--azure-chat-smoke"])
+        {
+            RunAzureOpenAISmokeTest();
+            return 0;
+        }
+
+        if (args is ["--agent-workflow-smoke"])
+        {
+            AgentWorkflowSmoke.RunAsync().GetAwaiter().GetResult();
+            return 0;
+        }
+
+        RunAzureOpenAISmokeTest();
+        AgentWorkflowSmoke.RunAsync().GetAwaiter().GetResult();
         RunKustoLanguageSmokeTest();
         RunLocalKustoSmokeTest();
         RunDashboardStoreSmokeTest();
@@ -52,6 +77,55 @@ internal static class Program
 
         int exitCode = 0;
         return exitCode;
+    }
+
+    private static void RunAzureOpenAISmokeTest()
+    {
+        using HttpClient http = new(new AzureChatSmokeHandler());
+        OpenAI.Chat.ChatClient typed = KustoAzureOpenAIClientFactory.Create(
+            new UriBuilder(Uri.UriSchemeHttps, "synthetic.openai.azure.example").Uri,
+            "synthetic-deployment",
+            new ApiKeyCredential("synthetic-smoke-only"),
+            new HttpClientPipelineTransport(http));
+        using IChatClient chat = typed.AsIChatClient();
+        ChatResponse response = chat.GetResponseAsync([new ChatMessage(ChatRole.User, "Inspect synthetic evidence.")], new ChatOptions { MaxOutputTokens = 32 }).GetAwaiter().GetResult();
+        if (response.Text != "Synthetic Azure response.")
+        {
+            throw new InvalidOperationException("The real Azure chat SDK did not complete the bounded synthetic request.");
+        }
+
+        ClientResult<OpenAI.Chat.ChatCompletion> completion = typed.CompleteChatAsync(
+            [new OpenAI.Chat.UserChatMessage("Inspect synthetic evidence.")],
+            new OpenAI.Chat.ChatCompletionOptions { MaxOutputTokenCount = 32 }).GetAwaiter().GetResult();
+        if (completion.Value.Content[0].Text != "Synthetic Azure response.")
+        {
+            throw new InvalidOperationException("The typed Azure SDK completion did not preserve its synthetic response.");
+        }
+
+        OpenAI.Chat.ChatClient entra = KustoAzureOpenAIClientFactory.Create(
+            new UriBuilder(Uri.UriSchemeHttps, "synthetic.openai.azure.example").Uri,
+            "synthetic-deployment",
+            new AzureSmokeCredential(),
+            new HttpClientPipelineTransport(http));
+        CheckAzureStreamingAsync(entra).GetAwaiter().GetResult();
+        Console.WriteLine("Azure OpenAI synthetic transport smoke passed.");
+    }
+
+    private static async Task CheckAzureStreamingAsync(OpenAI.Chat.ChatClient client)
+    {
+        StringBuilder text = new();
+        await foreach (OpenAI.Chat.StreamingChatCompletionUpdate update in client.CompleteChatStreamingAsync([new OpenAI.Chat.UserChatMessage("Inspect synthetic evidence.")], new OpenAI.Chat.ChatCompletionOptions(), CancellationToken.None))
+        {
+            foreach (OpenAI.Chat.ChatMessageContentPart part in update.ContentUpdate)
+            {
+                text.Append(part.Text);
+            }
+        }
+
+        if (text.ToString() != "Synthetic Azure response.")
+        {
+            throw new InvalidOperationException("The Entra-authenticated streaming Azure SDK path failed its synthetic response.");
+        }
     }
 
     private static void RunCopilotToolSmokeTest()
@@ -767,5 +841,52 @@ internal static class Program
 
             return new KustoGraphExportSummary(2, 1, TimeSpan.FromMilliseconds(1));
         }
+    }
+
+    private sealed class AzureChatSmokeHandler : HttpMessageHandler
+    {
+        /// <inheritdoc />
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (request.RequestUri?.Host != "synthetic.openai.azure.example" || request.Method != HttpMethod.Post
+                || request.RequestUri.AbsolutePath != string.Join('/', string.Empty, "openai", "v1", "chat", "completions"))
+            {
+                throw new InvalidOperationException("The Azure smoke attempted an unexpected endpoint or method.");
+            }
+
+            using JsonDocument body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            bool streaming = body.RootElement.TryGetProperty("stream", out JsonElement stream) && stream.GetBoolean();
+            string expectedToken = streaming ? "synthetic-entra-only" : "synthetic-smoke-only";
+            if (request.Headers.Authorization?.Parameter != expectedToken || body.RootElement.GetProperty("model").GetString() != "synthetic-deployment")
+            {
+                throw new InvalidOperationException("The Azure smoke lost its dedicated credential or pinned deployment.");
+            }
+
+            string result = streaming
+                ? "data: {\"id\":\"synthetic-chat\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"synthetic-deployment\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Synthetic Azure response.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                : """{"id":"synthetic-chat","object":"chat.completion","created":0,"model":"synthetic-deployment","choices":[{"index":0,"message":{"role":"assistant","content":"Synthetic Azure response."},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(result, Encoding.UTF8, streaming ? "text/event-stream" : "application/json"),
+            };
+        }
+    }
+
+    private sealed class AzureSmokeCredential : TokenCredential
+    {
+        public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!requestContext.Scopes.SequenceEqual(["https://cognitiveservices.azure.com/.default"]))
+            {
+                throw new InvalidOperationException("The Azure Entra credential received an unexpected token scope.");
+            }
+
+            return new AccessToken("synthetic-entra-only", DateTimeOffset.UtcNow.AddHours(1));
+        }
+
+        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext requestContext, CancellationToken cancellationToken)
+            => ValueTask.FromResult(GetToken(requestContext, cancellationToken));
     }
 }

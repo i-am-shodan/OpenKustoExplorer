@@ -70,6 +70,7 @@ public sealed class KustoDashboardWidgetViewModelTests
         await viewModel.RefreshIfDueAsync(startedAtUtc.AddMinutes(2));
 
         Assert.Equal(2, queryService.ExecuteCount);
+        Assert.Equal(0, queryService.UserInitiatedQueryCount);
     }
 
     /// <summary>
@@ -210,9 +211,17 @@ public sealed class KustoDashboardWidgetViewModelTests
     {
         public int ExecuteCount { get; private set; }
 
+        public int UserInitiatedQueryCount { get; private set; }
+
         public KustoQueryRequest? Request { get; private set; }
 
         public required KustoQueryResult Result { get; init; }
+
+        public IDisposable? BeginUserInitiatedQuery()
+        {
+            UserInitiatedQueryCount++;
+            return null;
+        }
 
         public Task<KustoQueryResult> ExecuteAsync(
             KustoQueryRequest request,

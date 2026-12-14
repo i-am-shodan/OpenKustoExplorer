@@ -4,14 +4,20 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using Microsoft.Extensions.DependencyInjection;
+using OpenKustoExplorer.Application.Agents;
 using OpenKustoExplorer.Application.Documents;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Desktop;
+using OpenKustoExplorer.Desktop.Appearance;
 using OpenKustoExplorer.Desktop.Controls;
+using OpenKustoExplorer.Desktop.Editor;
+using OpenKustoExplorer.Presentation.Tests.Workbench;
 using OpenKustoExplorer.Presentation.Workbench;
 
 namespace OpenKustoExplorer.Presentation.Tests.Desktop;
@@ -22,6 +28,252 @@ namespace OpenKustoExplorer.Presentation.Tests.Desktop;
 [Collection("Rendered workbench")]
 public sealed class MainWindowTests(WorkbenchTestSession renderedSession)
 {
+    private static readonly string[] ChartSurfaceNames = ["VisualizationSurface", "AutomationVisualizationSurface"];
+
+    /// <summary>Verifies menu-copy payloads contain the entire caret query without selecting or executing it.</summary>
+    /// <returns>A task that completes after the production editor controller creates clipboard payloads.</returns>
+    [Fact]
+    public async Task CopyQueryIncludesWholeBlockWithoutSelectionOrExecution()
+    {
+        await renderedSession.Session.Dispatch(
+            () =>
+            {
+                const string Query = "RawLogs\n| where Protocol == \"HTTP\"\n| where Alerts contains \"Forti\"\n| take 10\n| project FirstConnection, IPAddress, Alerts";
+                const string OtherQuery = "print NotTheSelectedQuery = 42";
+                string path = Path.Combine(Path.GetTempPath(), "OKE-Copy-" + Guid.NewGuid().ToString("N"), "settings.json");
+                try
+                {
+                    using MainWindowViewModel model = MainWindowViewModelTests.CreateShardDialogViewModel();
+                    model.QueryText = OtherQuery + "\n\n" + Query;
+                    model.CaretPosition = model.QueryText.IndexOf("Protocol", StringComparison.Ordinal);
+                    using AppearanceSettings appearance = new(path);
+                    TextEditor editor = new();
+                    using KustoEditorController controller = new(editor, model, appearance);
+                    editor.CaretOffset = model.QueryText.IndexOf("Protocol", StringComparison.Ordinal);
+                    Assert.Equal(0, editor.SelectionLength);
+
+                    KustoRichClipboardContent noSelection = Assert.IsType<KustoRichClipboardContent>(controller.CreateQueryClipboardContent());
+
+                    Assert.Contains(Query, noSelection.PlainText, StringComparison.Ordinal);
+                    Assert.DoesNotContain(OtherQuery, noSelection.PlainText, StringComparison.Ordinal);
+                    Assert.Contains("Execute: [Web]", noSelection.PlainText, StringComparison.Ordinal);
+                    Assert.Contains("<code class=\"language-kusto\">", noSelection.Html, StringComparison.Ordinal);
+                    editor.Select(editor.Text.IndexOf("Protocol", StringComparison.Ordinal), "Protocol".Length);
+                    KustoRichClipboardContent partialSelection = Assert.IsType<KustoRichClipboardContent>(controller.CreateQueryClipboardContent());
+                    Assert.Equal(noSelection.PlainText, partialSelection.PlainText);
+                    Assert.Equal(OtherQuery + "\n\n" + Query, model.QueryText);
+                    Assert.False(model.HasResultTable);
+                }
+                finally
+                {
+                    string? directory = Path.GetDirectoryName(path);
+                    if (directory is not null && Directory.Exists(directory))
+                    {
+                        Directory.Delete(directory, recursive: true);
+                    }
+                }
+            },
+            CancellationToken.None);
+    }
+
+    /// <summary>Verifies time fields remain keyboard-editable after automatically parameterizing a query.</summary>
+    /// <returns>A task that completes after editing the actual production dialog controls.</returns>
+    [Fact]
+    public async Task ShardDialogAllowsEditingTimeRangeAfterAutomaticRewrite()
+    {
+        await renderedSession.Session.Dispatch(
+            () =>
+            {
+                using MainWindowViewModel model = MainWindowViewModelTests.CreateShardDialogViewModel();
+                using WorkbenchView view = new() { DataContext = model };
+                Window window = new() { Content = view, Width = 1100, Height = 900 };
+                try
+                {
+                    window.Show();
+                    Assert.True(view.InvokeShardFixture("shard-open") == true);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(model.HasPendingShardQueryRewrite);
+
+                    Assert.True(view.InvokeShardFixture("shard-update") == true);
+                    Dispatcher.UIThread.RunJobs();
+
+                    TextBox start = Assert.Single(view.GetVisualDescendants().OfType<TextBox>(), control => AutomationProperties.GetName(control) == "Start UTC");
+                    TextBox end = Assert.Single(view.GetVisualDescendants().OfType<TextBox>(), control => AutomationProperties.GetName(control) == "End UTC (exclusive)");
+                    NumericUpDown interval = Assert.Single(view.GetVisualDescendants().OfType<NumericUpDown>(), control => AutomationProperties.GetName(control) == "Interval hours");
+                    Assert.True(start.IsEffectivelyVisible && start.IsEnabled && !start.IsReadOnly);
+                    Assert.True(end.IsEffectivelyVisible && end.IsEnabled && !end.IsReadOnly);
+                    Assert.True(interval.IsEffectivelyVisible && interval.IsEnabled);
+                    Assert.Equal(model.ShardConfiguration.StartUtcText, start.Text);
+                    Assert.Equal(model.ShardConfiguration.EndUtcText, end.Text);
+                    Assert.DoesNotContain(view.GetVisualDescendants().OfType<CheckBox>(), control => AutomationProperties.GetName(control) == "Use time shard dimension");
+                    Assert.DoesNotContain(view.GetVisualDescendants().OfType<Expander>(), control => control.IsEffectivelyVisible && control.Header?.ToString() == "Value parameter shards");
+
+                    Assert.True(view.InvokeShardFixture("shard-start") == true);
+                    start.SelectAll();
+                    window.KeyTextInput("2026-10-20T00:00:00Z");
+                    Assert.True(view.InvokeShardFixture("shard-end") == true);
+                    end.SelectAll();
+                    window.KeyTextInput("2026-10-20T06:00:00Z");
+                    Assert.True(view.InvokeShardFixture("shard-size") == true);
+                    interval.Value = 2;
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.Equal("2026-10-20T00:00:00Z", model.ShardConfiguration.StartUtcText);
+                    Assert.Equal("2026-10-20T06:00:00Z", model.ShardConfiguration.EndUtcText);
+                    Assert.Equal(2, model.ShardConfiguration.IntervalHours);
+                    Assert.Equal("3 requests", model.ShardConfiguration.PreviewText);
+                    Assert.True(view.InvokeShardFixture("shard-edited") == true);
+                    Assert.True(model.RunShardedQueryCommand.CanExecute(null));
+
+                    model.ShardConfiguration.IntervalHours = 3;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(3m, interval.Value);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+    }
+
+    /// <summary>Verifies actual Desktop composition owns the Agent services without creating live adapters or reading personal stores.</summary>
+    /// <returns>A task that completes after registration validation and async container cleanup.</returns>
+    [Fact]
+    public async Task DesktopCompositionRegistersHostOwnedAgentLifetimes()
+    {
+        ServiceCollection services = Program.CreateServices();
+        foreach (Type serviceType in new[] { typeof(IKustoAgentService), typeof(IKustoAgentExtensionService), typeof(IKustoAgentHistory), typeof(Func<Guid, CancellationToken, Task<IKustoAgentGraphWorkspace>>), typeof(MainWindowViewModel) })
+        {
+            ServiceDescriptor descriptor = Assert.Single(services, candidate => candidate.ServiceType == serviceType);
+            Assert.Equal(ServiceLifetime.Singleton, descriptor.Lifetime);
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        Assert.Same(TimeProvider.System, provider.GetRequiredService<TimeProvider>());
+        Assert.True(provider.GetRequiredService<WorkbenchHostCapabilities>().SupportsMcp);
+    }
+
+    /// <summary>Verifies Agent chat keeps its composer and transcript in frame without a setup checklist.</summary>
+    /// <param name="width">The narrow or desktop panel width.</param>
+    /// <param name="height">The available panel height.</param>
+    /// <returns>A task that completes after shared control measurement and keyboard focus.</returns>
+    [Theory]
+    [InlineData(320, 480)]
+    [InlineData(390, 640)]
+    [InlineData(700, 720)]
+    public async Task AgentConversationKeepsComposerInFrameWithoutSetupLists(int width, int height)
+    {
+        await renderedSession.Session.Dispatch(
+            () =>
+            {
+                using KustoAgentRunViewModel agent = new(null, () => [], _ => Task.FromResult((OpenKustoExplorer.Application.Assistance.KustoAIProviderKind.OpenAI, "synthetic")), (_, _) => Task.CompletedTask);
+                agent.Messages.Add(new KustoAgentChatMessageViewModel("You", "Investigate this activity."));
+                agent.Messages.Add(new KustoAgentChatMessageViewModel("Investigator", "I will inspect the event schema, then propose a bounded query."));
+                agent.Messages.Add(new KustoAgentChatMessageViewModel("Tool", "investigate\nGoal: Inspect failed sign-ins.\nClusters: cluster.kusto.windows.net"));
+                KustoAgentRunView view = new() { DataContext = agent };
+                Window window = new() { Content = view, Width = width, Height = height };
+                try
+                {
+                    window.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    TextBox composer = Assert.IsType<TextBox>(view.FindControl<TextBox>("AgentComposer"));
+                    Assert.True(composer.IsEnabled);
+                    Assert.True(composer.Focus());
+                    Expander settings = Assert.IsType<Expander>(view.FindControl<Expander>("AgentSettingsPanel"));
+                    Assert.False(settings.IsExpanded);
+                    Assert.Contains("workspace data", Assert.IsType<TextBlock>(view.FindControl<TextBlock>("AgentAccessNotice")).Text, StringComparison.Ordinal);
+                    Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(), button => button.Flyout is not null);
+                    Point position = Assert.IsType<Point>(composer.TranslatePoint(default, view));
+                    Assert.True(position.X >= 0 && position.Y >= 0);
+                    Assert.True(position.X + composer.Bounds.Width <= view.Bounds.Width + 1);
+                    Assert.True(position.Y + composer.Bounds.Height <= view.Bounds.Height + 1);
+                    Assert.Empty(view.GetVisualDescendants().OfType<ListBox>());
+                    Assert.DoesNotContain(view.GetVisualDescendants().OfType<Expander>(), control => control.Header?.ToString() == "Operation details");
+                    Assert.Single(view.GetVisualDescendants().OfType<TextBox>(), control => control.IsEffectivelyVisible && control.AcceptsReturn && !control.IsReadOnly);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+    }
+
+    /// <summary>Verifies the pinned question control supports choice and custom submission at narrow widths.</summary>
+    /// <param name="width">The available question-bubble width.</param>
+    /// <returns>A task that completes after a real keyboard answer and stable layout.</returns>
+    [Theory]
+    [InlineData(300)]
+    [InlineData(390)]
+    [InlineData(700)]
+    public async Task AgentQuestionBubbleSupportsChoicesAndCustomKeyboardAnswer(int width)
+    {
+        await renderedSession.Session.Dispatch(
+            () =>
+            {
+                string? answer = null;
+                KustoAgentQuestionViewModel question = new("What time span should I use for this investigation?", ["24 hours", "7 days", "30 days"], value => answer = value);
+                KustoAgentQuestionView view = new() { DataContext = question };
+                Window window = new() { Content = view, Width = width, Height = 280 };
+                try
+                {
+                    window.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    ListBox options = Assert.IsType<ListBox>(view.FindControl<ListBox>("QuestionOptions"));
+                    TextBox custom = Assert.IsType<TextBox>(view.FindControl<TextBox>("CustomQuestionAnswer"));
+                    options.SelectedItem = "7 days";
+                    Assert.Null(answer);
+                    Assert.Equal("7 days", question.SelectedOption);
+                    custom.Text = "48 hours";
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Null(question.SelectedOption);
+
+                    custom.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+
+                    Assert.Equal("48 hours", answer);
+                    Assert.False(question.IsPending);
+                    Assert.True(view.Bounds.Width <= window.Width);
+                    Assert.True(view.Bounds.Height <= window.Height);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+    }
+
+    /// <summary>Verifies native Markdown rendering preserves formatted content without loading untrusted media.</summary>
+    /// <returns>A task that completes after rendering common model response structures.</returns>
+    [Fact]
+    public async Task AgentMarkdownRendersFormattingCodeAndTablesWithoutRemoteMedia()
+    {
+        await renderedSession.Session.Dispatch(
+            () =>
+            {
+                KustoMarkdownView markdown = new() { Text = "## Findings\n\n**Observed** events and `Count`.\n\n- First result\n- Second result\n\n```kql\nEvents | count\n```\n\n| State | Count |\n| --- | --- |\n| Failed | 3 |\n\n![remote](https://untrusted.example/pixel.png)\n\n[Unsafe](javascript:alert(1))" };
+                Window window = new() { Content = markdown, Width = 320, Height = 600 };
+                try
+                {
+                    window.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    SelectableTextBlock[] text = markdown.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
+                    Assert.Contains(text, control => control.FontWeight == Avalonia.Media.FontWeight.SemiBold);
+                    Assert.Contains(text, control => control.Text == "Events | count");
+                    Assert.Contains(text, control => control.Inlines?.OfType<Avalonia.Controls.Documents.Span>().Any() == true);
+                    Assert.Empty(markdown.GetVisualDescendants().OfType<Image>());
+                    Assert.Empty(markdown.GetVisualDescendants().OfType<HyperlinkButton>());
+                    Assert.True(markdown.Bounds.Width <= 320);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+    }
+
     /// <summary>
     /// Verifies modal opening prefers Cancel and closing restores an available background control.
     /// </summary>
@@ -218,6 +470,98 @@ public sealed class MainWindowTests(WorkbenchTestSession renderedSession)
                     TextEditor editor = Assert.IsAssignableFrom<TextEditor>(view.FindControl<TextEditor>("QueryEditor"));
                     Assert.True(editor.Bounds.Width > 300);
                     Assert.True(editor.Bounds.Height > 100);
+                    TextBlock beta = Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(), control => control.Inlines?.OfType<Avalonia.Controls.Documents.Run>()
+                        .Any(run => run.Text == " Beta" && run.BaselineAlignment == Avalonia.Media.BaselineAlignment.Superscript) == true);
+                    Assert.True(beta.Bounds.Width > 0);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+    }
+
+    /// <summary>Verifies Run executes directly while only the split-button arrow opens its options.</summary>
+    /// <returns>A task that completes after both real template buttons are exercised.</returns>
+    [Fact]
+    public async Task RunPrimaryClickExecutesWithoutFlyoutAndArrowOnlyOpensOptions()
+    {
+        await renderedSession.Session.Dispatch(
+            () =>
+            {
+                using WorkbenchView view = new();
+                Window window = new() { Content = view, Width = 1440, Height = 1000 };
+                try
+                {
+                    window.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    SplitButton run = Assert.IsType<SplitButton>(view.FindControl<SplitButton>("RunOptionsButton"));
+                    int executions = 0;
+                    run.Command = new CommunityToolkit.Mvvm.Input.RelayCommand(() => executions++);
+                    Button primary = Assert.Single(run.GetVisualDescendants().OfType<Button>(), button => button.Name == "PART_PrimaryButton");
+                    Button arrow = Assert.Single(run.GetVisualDescendants().OfType<Button>(), button => button.Name == "PART_SecondaryButton");
+
+                    primary.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.Equal(1, executions);
+                    Assert.False(run.Flyout!.IsOpen);
+
+                    arrow.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.Equal(1, executions);
+                    Assert.True(run.Flyout.IsOpen);
+                    run.Flyout.Hide();
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+    }
+
+    /// <summary>Verifies chart copying provides the same rendered pixels as PNG export from both chart menus.</summary>
+    /// <returns>A task that completes after the clipboard bitmap is read back.</returns>
+    [Fact]
+    public async Task ChartCopyProvidesRenderedBitmapFromBothChartMenus()
+    {
+        await renderedSession.Session.Dispatch(
+            async () =>
+            {
+                using WorkbenchView view = new();
+                Border chart = new() { Width = 120, Height = 45, Background = Avalonia.Media.Brushes.Lime };
+                Window window = new() { Content = chart, Width = 200, Height = 100 };
+                try
+                {
+                    window.Show();
+                    Dispatcher.UIThread.RunJobs();
+
+                    IAsyncDataTransferItem item = WorkbenchView.CreateChartClipboardItem(chart);
+
+                    Avalonia.Media.Imaging.Bitmap bitmap = Assert.IsAssignableFrom<Avalonia.Media.Imaging.Bitmap>(
+                        await item.TryGetRawAsync(DataFormat.Bitmap));
+                    Assert.Equal(new PixelSize(120, 45), bitmap.PixelSize);
+                    byte[] pixel = new byte[4];
+                    System.Runtime.InteropServices.GCHandle handle = System.Runtime.InteropServices.GCHandle.Alloc(pixel, System.Runtime.InteropServices.GCHandleType.Pinned);
+                    try
+                    {
+                        bitmap.CopyPixels(new PixelRect(60, 20, 1, 1), handle.AddrOfPinnedObject(), pixel.Length, pixel.Length);
+                    }
+                    finally
+                    {
+                        handle.Free();
+                    }
+
+                    Assert.Equal(255, pixel[1]);
+                    Assert.Equal(255, pixel[3]);
+                    foreach (string surfaceName in ChartSurfaceNames)
+                    {
+                        ContextMenu menu = Assert.IsType<ContextMenu>(view.FindControl<Grid>(surfaceName)!.ContextMenu);
+                        Assert.Contains(menu.Items.OfType<MenuItem>(), menuItem => menuItem.Header as string == "Copy chart as PNG");
+                    }
                 }
                 finally
                 {

@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using KustoLoco.Core;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Local;
+using OpenKustoExplorer.Kusto.Language;
 using LocoQueryResult = KustoLoco.Core.KustoQueryResult;
 using OkeQueryResult = OpenKustoExplorer.Application.Execution.KustoQueryResult;
 
@@ -116,8 +117,9 @@ public sealed class KustoLocoLocalQueryEngine : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             KustoLocalQueryCompatibility.Validate(queryText);
             string compatibleQueryText = KustoLocalQueryCompatibility.Rewrite(queryText);
+            (string dataQuery, KustoVisualization? visualization) = KustoRenderInstructionsParser.Extract(compatibleQueryText);
             LocoQueryResult localResult = await Task.Run(
-                () => queryContext.RunQueryWithoutDemandBasedTableLoading(compatibleQueryText),
+                () => queryContext.RunQueryWithoutDemandBasedTableLoading(dataQuery),
                 CancellationToken.None).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -126,7 +128,7 @@ public sealed class KustoLocoLocalQueryEngine : IDisposable
                 throw new KustoLocalQueryException(localResult.Error);
             }
 
-            return MapResult(localResult);
+            return MapResult(localResult, visualization);
         }
         finally
         {
@@ -171,7 +173,7 @@ public sealed class KustoLocoLocalQueryEngine : IDisposable
         return context;
     }
 
-    private static OkeQueryResult MapResult(LocoQueryResult localResult)
+    private static OkeQueryResult MapResult(LocoQueryResult localResult, KustoVisualization? requestedVisualization)
     {
         ColumnResult[] localColumns = localResult.ColumnDefinitions();
         KustoResultColumn[] columns = localColumns
@@ -188,7 +190,7 @@ public sealed class KustoLocoLocalQueryEngine : IDisposable
             ? new KustoVisualization(kind)
             : null;
 
-        return new OkeQueryResult([table], localResult.QueryDuration, visualization);
+        return new OkeQueryResult([table], localResult.QueryDuration, requestedVisualization ?? visualization);
     }
 
     private static KustoResultValue CreateResultValue(object? value)

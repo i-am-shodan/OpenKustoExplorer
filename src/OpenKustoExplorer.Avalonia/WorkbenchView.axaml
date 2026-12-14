@@ -212,6 +212,33 @@
                 ToolTip.Tip="Investigation graph">
               <LucideIcon Kind="GitGraph" Size="20" StrokeWidth="1.8" />
             </Button>
+            <Border
+                Height="1"
+                Margin="10,8"
+                Background="{DynamicResource DecorativeDividerBrush}"
+                IsVisible="{Binding IsQueryWorkbenchView}" />
+            <ToggleButton
+                x:Name="DocumentTabsToggleButton"
+                AutomationProperties.Name="Show query tabs"
+                Classes="activity"
+                IsChecked="True"
+                IsVisible="{Binding IsQueryWorkbenchView}"
+                ToolTip.Tip="Show or hide query tabs">
+              <LucideIcon Kind="PanelsTopLeft" Size="20" StrokeWidth="1.8" />
+            </ToggleButton>
+            <ToggleButton
+                x:Name="QueryToolbarToggleButton"
+                AutomationProperties.Name="Show query toolbar"
+                Classes="activity"
+                IsChecked="True"
+                IsVisible="{Binding IsQueryWorkbenchView}"
+                ToolTip.Tip="Show or hide query toolbar">
+              <LucideIcon Kind="PanelRightClose" Size="20" StrokeWidth="1.8" RenderTransformOrigin="50%,50%">
+                <LucideIcon.RenderTransform>
+                  <RotateTransform Angle="-90" />
+                </LucideIcon.RenderTransform>
+              </LucideIcon>
+            </ToggleButton>
           </StackPanel>
 
           <StackPanel Grid.Row="2" Margin="0,0,0,4">
@@ -358,7 +385,7 @@
               BorderBrush="{DynamicResource DecorativeDividerBrush}"
               BorderThickness="0,0,1,0">
             <Grid RowDefinitions="52,Auto,*,Auto">
-              <Grid Grid.Row="0" Margin="14,0,8,0">
+              <Grid Grid.Row="0" Margin="14,0,8,0" ColumnDefinitions="*,Auto">
                 <StackPanel VerticalAlignment="Center" Spacing="1">
                   <TextBlock
                       FontSize="{DynamicResource TypeEmphasisSize}"
@@ -366,6 +393,22 @@
                       Text="Explorer" />
                   <TextBlock Classes="tertiary" FontSize="{DynamicResource TypeSmallSize}" Text="Clusters and databases" />
                 </StackPanel>
+                <Button
+                    x:Name="ExplorerCollapseButton"
+                    Grid.Column="1"
+                    Width="32"
+                    Height="32"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="Collapse Explorer"
+                    Classes="treeAction"
+                    Click="OnExplorerCollapseClick"
+                    ToolTip.Tip="Collapse Explorer">
+                  <LucideIcon Kind="PanelRightClose" Size="16" RenderTransformOrigin="50%,50%">
+                    <LucideIcon.RenderTransform>
+                      <ScaleTransform ScaleX="-1" />
+                    </LucideIcon.RenderTransform>
+                  </LucideIcon>
+                </Button>
               </Grid>
 
               <Grid Grid.Row="1" Margin="12,8,12,8">
@@ -775,10 +818,12 @@
 
         <Grid RowDefinitions="Auto,Auto,Auto,55*,4,45*">
           <Border
+              x:Name="DocumentTabsBar"
               Grid.Row="0"
               Background="{DynamicResource TabBarSurfaceBrush}"
               BorderBrush="{DynamicResource DecorativeDividerBrush}"
-              BorderThickness="0,0,0,1">
+              BorderThickness="0,0,0,1"
+              IsVisible="{Binding #DocumentTabsToggleButton.IsChecked}">
             <Grid>
               <Button
                   x:Name="NewQueryButton"
@@ -915,10 +960,12 @@
           </Border>
 
           <Border
+              x:Name="QueryToolbar"
               Grid.Row="1"
               Background="{DynamicResource ToolbarSurfaceBrush}"
               BorderBrush="{DynamicResource DecorativeDividerBrush}"
-              BorderThickness="0,0,0,1">
+              BorderThickness="0,0,0,1"
+              IsVisible="{Binding #QueryToolbarToggleButton.IsChecked}">
             <ScrollViewer
                 MinHeight="38"
                 HorizontalScrollBarVisibility="Auto"
@@ -949,21 +996,21 @@
                       TextTrimming="CharacterEllipsis" />
                 </StackPanel>
               </Border>
-              <Button
+                <SplitButton
                   x:Name="RunOptionsButton"
-                  AutomationProperties.Name="Run query options"
+                  AutomationProperties.Name="Run query"
                   Classes="primaryCommand"
+                  Command="{Binding RunQueryCommand}"
                   Height="30"
                   IsVisible="{Binding !IsRunningQuery}"
-                  ToolTip.Tip="Run query at caret or configure sharding">
+                  ToolTip.Tip="Run query at caret">
                 <StackPanel Orientation="Horizontal" Spacing="7">
                   <LucideIcon Kind="Play" Size="14" StrokeWidth="2" />
                   <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Run" />
-                  <LucideIcon VerticalAlignment="Center" Kind="ChevronDown" Size="12" />
                 </StackPanel>
-                <Button.Flyout>
+                <SplitButton.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft">
-                    <StackPanel Width="210" Spacing="2">
+                    <StackPanel Width="210" Spacing="2" Button.Click="OnFlyoutItemClick">
                       <Button
                           AutomationProperties.Name="Run query normally"
                           Classes="command"
@@ -996,8 +1043,8 @@
                       </Button>
                     </StackPanel>
                   </Flyout>
-                </Button.Flyout>
-              </Button>
+                </SplitButton.Flyout>
+              </SplitButton>
               <Button
                   AutomationProperties.Name="Cancel query"
                   Classes="command"
@@ -1023,7 +1070,7 @@
                 </StackPanel>
                 <Button.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft">
-                    <Grid Width="360" Margin="4" ColumnDefinitions="*,*" ColumnSpacing="6">
+                    <Grid Width="360" Margin="4" ColumnDefinitions="*,*" ColumnSpacing="6" Button.Click="OnFlyoutItemClick">
                       <StackPanel Grid.Column="0" Spacing="2">
                         <Button Classes="command" HorizontalContentAlignment="Left" Command="{Binding RenderVisualizationCommand}" CommandParameter="TimeChart" Content="Time chart" />
                         <Button Classes="command" HorizontalContentAlignment="Left" Command="{Binding RenderVisualizationCommand}" CommandParameter="AnomalyChart" Content="Anomaly chart" />
@@ -1082,7 +1129,7 @@
                 </StackPanel>
                 <Button.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft">
-                    <StackPanel Width="210" Spacing="2">
+                    <StackPanel Width="210" Spacing="2" Button.Click="OnFlyoutItemClick">
                       <Button Classes="command" HorizontalContentAlignment="Left" Click="OnExportCsvClick" Content="CSV" />
                       <Button Classes="command" HorizontalContentAlignment="Left" Click="OnExportExcelClick" Content="Excel workbook" />
                       <Button Classes="command" HorizontalContentAlignment="Left" Click="OnExportJsonClick" Content="JSON" />
@@ -1113,7 +1160,7 @@
                 </StackPanel>
                 <Button.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft">
-                    <StackPanel Width="240" Spacing="8">
+                    <StackPanel Width="240" Spacing="8" Button.Click="OnFlyoutItemClick">
                       <CheckBox
                           AutomationProperties.Name="Shade alternating result rows"
                           Content="Shade alternating rows"
@@ -1664,24 +1711,7 @@
                   </StackPanel>
                 </TabItem.Header>
                 <Grid RowDefinitions="Auto,*">
-                  <ScrollViewer
-                      Grid.Row="0"
-                      MinHeight="38"
-                      Margin="10,5,10,2"
-                      HorizontalScrollBarVisibility="Auto"
-                      IsVisible="{Binding ShowVisualizationChoices}"
-                      VerticalScrollBarVisibility="Disabled">
-                    <ItemsControl ItemsSource="{Binding VisualizationChoices}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="5" /></ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="presentation:KustoVisualizationChoiceViewModel">
-                          <Button MinWidth="72" Classes="command" Command="{Binding SelectCommand}" Content="{Binding Label}" />
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </ScrollViewer>
+                  <controls:KustoVisualizationWorkspaceView Grid.Row="0" DataContext="{Binding VisualizationWorkspace}" />
                   <StackPanel
                       Grid.Row="1"
                       HorizontalAlignment="Center"
@@ -1713,6 +1743,7 @@
                       RowDefinitions="26,*">
                     <Grid.ContextMenu>
                       <ContextMenu>
+                        <MenuItem Header="Copy chart as PNG" Click="OnCopyChartClick" />
                         <MenuItem Header="Save chart as PNG..." Click="OnSaveChartClick" />
                       </ContextMenu>
                     </Grid.ContextMenu>
@@ -1754,10 +1785,15 @@
                       </ItemsControl>
                     </ScrollViewer>
 
+                    <controls:KustoTimePivotView
+                      Grid.Row="1"
+                      IsVisible="{Binding Visualization.IsTimePivot}"
+                      Pivot="{Binding Visualization.TimePivot}" />
+
                     <Grid
-                        Grid.Row="1"
-                        ColumnDefinitions="*,Auto"
-                        IsVisible="{Binding Visualization.IsPlot}"
+                      Grid.Row="1"
+                      ColumnDefinitions="*,Auto"
+                      IsVisible="{Binding Visualization.IsPlot}"
                         RowDefinitions="*,34">
                       <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="70,*" ColumnSpacing="8">
                         <Grid Grid.Column="0" ColumnDefinitions="16,*" ColumnSpacing="3">
@@ -2277,8 +2313,12 @@
                           </ItemsControl>
                         </ScrollViewer>
 
+                        <controls:KustoTimePivotView
+                          IsVisible="{Binding Visualization.IsTimePivot}"
+                          Pivot="{Binding Visualization.TimePivot}" />
+
                         <Border
-                            Background="#09000000"
+                          Background="#09000000"
                             BorderBrush="#28000000"
                             BorderThickness="1"
                             IsVisible="{Binding Visualization.IsPlot}">
@@ -2551,10 +2591,15 @@
                           RowDefinitions="*">
                         <Grid.ContextMenu>
                           <ContextMenu>
+                            <MenuItem Header="Copy chart as PNG" Click="OnCopyAutomationChartClick" />
                             <MenuItem Header="Save chart as PNG..." Click="OnSaveAutomationChartClick" />
                           </ContextMenu>
                         </Grid.ContextMenu>
-                        <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource DecorativeDividerBrush}" BorderThickness="1">
+                        <controls:KustoTimePivotView
+                          Grid.ColumnSpan="2"
+                          IsVisible="{Binding SelectedAutomation.SelectedRun.Visualization.IsTimePivot}"
+                          Pivot="{Binding SelectedAutomation.SelectedRun.Visualization.TimePivot}" />
+                        <Border Grid.Row="0" Grid.Column="0" IsVisible="{Binding !SelectedAutomation.SelectedRun.Visualization.IsTimePivot}" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource DecorativeDividerBrush}" BorderThickness="1">
                           <charts:KustoChart
                               Revision="{Binding SelectedAutomation.SelectedRun.Visualization.Revision}"
                               Visualization="{Binding SelectedAutomation.SelectedRun.Visualization}" />
@@ -4236,7 +4281,25 @@
           BorderBrush="{DynamicResource DecorativeDividerBrush}"
           BorderThickness="1,0,0,0"
           IsVisible="{Binding IsCopilotPanelOpen}">
-        <Grid RowDefinitions="52,Auto,*,Auto,Auto">
+        <Grid RowDefinitions="Auto,*">
+          <Grid Margin="10,5" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TabStrip SelectedIndex="{Binding AssistantModeIndex}" AutomationProperties.Name="Assistant mode">
+              <TabStripItem AutomationProperties.Name="Ask mode">
+                <TextBlock Text="Ask" />
+              </TabStripItem>
+              <TabStripItem AutomationProperties.Name="Agent mode beta">
+                <TextBlock><Run Text="Agent" /><Run Text=" Beta" FontSize="9" BaselineAlignment="Superscript" /></TextBlock>
+              </TabStripItem>
+            </TabStrip>
+            <Button Grid.Column="1" Classes="treeAction" IsVisible="{Binding IsAgentMode}"
+                Command="{Binding CloseCopilotPanelCommand}" AutomationProperties.Name="Close Agent sidebar" ToolTip.Tip="Close assistant">
+              <LucideIcon Kind="PanelRightClose" Size="14" />
+            </Button>
+          </Grid>
+          <Border Grid.Row="1" IsVisible="{Binding IsAgentMode}">
+            <controls:KustoAgentRunView DataContext="{Binding Agent}" />
+          </Border>
+        <Grid Grid.Row="1" RowDefinitions="52,Auto,*,Auto,Auto" IsVisible="{Binding IsAskMode}">
           <Grid Grid.Row="0" Margin="12,0,6,0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="0">
               <TextBlock FontWeight="SemiBold" Text="{Binding CopilotTitle}" />
@@ -4524,6 +4587,7 @@
               </Grid>
             </Grid>
           </Border>
+        </Grid>
         </Grid>
       </Border>
     </Grid>
@@ -4987,8 +5051,8 @@
             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
               <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
                 <StackPanel Spacing="2">
-                  <TextBlock FontSize="{DynamicResource TypeTitleSize}" FontWeight="SemiBold" Text="Run query in shards" />
-                  <TextBlock Classes="muted" FontSize="{DynamicResource TypeCompactSize}" Text="Typed parameters · strict schema · deterministic row order" />
+                  <TextBlock FontSize="{DynamicResource TypeTitleSize}" FontWeight="SemiBold" Text="Shard query" />
+                  <TextBlock Classes="muted" FontSize="{DynamicResource TypeCompactSize}" Text="Split one query into bounded parallel requests" />
                 </StackPanel>
                 <Border
                     Grid.Column="1"
@@ -4997,99 +5061,154 @@
                     Background="{DynamicResource AccentSubtleBrush}"
                     BorderBrush="{DynamicResource AccentBrush}"
                     BorderThickness="1"
-                    CornerRadius="4">
+                    CornerRadius="4"
+                    IsVisible="{Binding HasShardQueryConfiguration}">
                   <TextBlock FontSize="{DynamicResource TypeCompactSize}" FontWeight="SemiBold" Text="{Binding ShardConfiguration.PreviewText}" />
                 </Border>
               </Grid>
 
-              <ScrollViewer Grid.Row="1" MaxHeight="620" VerticalScrollBarVisibility="Auto">
+              <Border
+                  Grid.Row="1"
+                  Padding="14"
+                  Background="{DynamicResource AccentSubtleBrush}"
+                  BorderBrush="{DynamicResource AccentBrush}"
+                  BorderThickness="1"
+                  CornerRadius="5"
+                  IsVisible="{Binding HasPendingShardQueryRewrite}">
+                <StackPanel Spacing="10">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <LucideIcon Kind="GitBranch" Size="17" Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock FontWeight="SemiBold" Text="Add time-shard parameters to this query?" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding ShardQueryRewritePrompt}" TextWrapping="Wrap" />
+                  <TextBlock
+                      Classes="muted"
+                      FontSize="{DynamicResource TypeCompactSize}"
+                      Text="The query at the caret will be updated for review. Other query blocks are unchanged."
+                      TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+
+              <ScrollViewer
+                  Grid.Row="1"
+                  MaxHeight="620"
+                  IsVisible="{Binding HasShardQueryConfiguration}"
+                  VerticalScrollBarVisibility="Auto">
                 <StackPanel Margin="0,0,8,0" Spacing="14">
-                  <StackPanel Spacing="8">
-                    <CheckBox
-                        AutomationProperties.Name="Use time shard dimension"
-                        Content="Time dimension"
-                        FontWeight="SemiBold"
-                        IsChecked="{Binding ShardConfiguration.UseTimeDimension}" />
-                    <Grid ColumnDefinitions="*,*,150" ColumnSpacing="10" IsEnabled="{Binding ShardConfiguration.UseTimeDimension}">
-                      <StackPanel Grid.Column="0" Spacing="5">
-                        <TextBlock Classes="sectionLabel" Text="START PARAMETER" />
-                        <ComboBox
-                          AutomationProperties.Name="Start parameter"
-                            ItemsSource="{Binding ShardConfiguration.DateTimeParameterNames}"
-                            SelectedItem="{Binding ShardConfiguration.StartParameterName}" />
-                      </StackPanel>
-                      <StackPanel Grid.Column="1" Spacing="5">
-                        <TextBlock Classes="sectionLabel" Text="END PARAMETER" />
-                        <ComboBox
-                            AutomationProperties.Name="End parameter"
-                            ItemsSource="{Binding ShardConfiguration.DateTimeParameterNames}"
-                            SelectedItem="{Binding ShardConfiguration.EndParameterName}" />
-                      </StackPanel>
-                      <StackPanel Grid.Column="2" Spacing="5">
-                        <TextBlock Classes="sectionLabel" Text="INTERVAL HOURS" />
-                        <NumericUpDown AutomationProperties.Name="Interval hours" Minimum="0.01" Maximum="8760" Value="{Binding ShardConfiguration.IntervalHours}" />
-                      </StackPanel>
-                    </Grid>
-                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsEnabled="{Binding ShardConfiguration.UseTimeDimension}">
+                  <StackPanel Spacing="8" IsVisible="{Binding ShardConfiguration.UseTimeDimension}">
+                    <TextBlock FontWeight="SemiBold" Text="Time range" />
+                    <WrapPanel Orientation="Horizontal">
+                      <TextBlock Margin="0,0,8,6" VerticalAlignment="Center" Classes="sectionLabel" Text="LAST" />
+                      <Button Margin="0,0,6,6" AutomationProperties.Name="Last 24 hours" Classes="command" Command="{Binding ShardConfiguration.ApplyRecentRangeCommand}" CommandParameter="1.00:00:00" Content="24 hours" />
+                      <Button Margin="0,0,6,6" AutomationProperties.Name="Last 7 days" Classes="command" Command="{Binding ShardConfiguration.ApplyRecentRangeCommand}" CommandParameter="7.00:00:00" Content="7 days" />
+                      <Button Margin="0,0,6,6" AutomationProperties.Name="Last 30 days" Classes="command" Command="{Binding ShardConfiguration.ApplyRecentRangeCommand}" CommandParameter="30.00:00:00" Content="30 days" />
+                      <Button Margin="0,0,6,6" AutomationProperties.Name="Last 90 days" Classes="command" Command="{Binding ShardConfiguration.ApplyRecentRangeCommand}" CommandParameter="90.00:00:00" Content="90 days" />
+                    </WrapPanel>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                       <StackPanel Grid.Column="0" Spacing="5">
                         <TextBlock Classes="sectionLabel" Text="START UTC" />
-                        <TextBox AutomationProperties.Name="Start UTC" Text="{Binding ShardConfiguration.StartUtcText, UpdateSourceTrigger=PropertyChanged}" />
+                        <WrapPanel Orientation="Horizontal">
+                          <CalendarDatePicker
+                              Width="150"
+                              Margin="0,0,6,6"
+                              AutomationProperties.Name="Start UTC date"
+                              SelectedDate="{Binding ShardConfiguration.StartDate, Mode=TwoWay}" />
+                          <TimePicker
+                              Margin="0,0,0,6"
+                              AutomationProperties.Name="Start UTC time"
+                              ClockIdentifier="24HourClock"
+                              SelectedTime="{Binding ShardConfiguration.StartTime, Mode=TwoWay}" />
+                        </WrapPanel>
+                        <TextBox AutomationProperties.Name="Start UTC" Text="{Binding ShardConfiguration.StartUtcText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                       </StackPanel>
                       <StackPanel Grid.Column="1" Spacing="5">
                         <TextBlock Classes="sectionLabel" Text="END UTC (EXCLUSIVE)" />
-                        <TextBox AutomationProperties.Name="End UTC (exclusive)" Text="{Binding ShardConfiguration.EndUtcText, UpdateSourceTrigger=PropertyChanged}" />
+                        <WrapPanel Orientation="Horizontal">
+                          <CalendarDatePicker
+                              Width="150"
+                              Margin="0,0,6,6"
+                              AutomationProperties.Name="End UTC date"
+                              SelectedDate="{Binding ShardConfiguration.EndDate, Mode=TwoWay}" />
+                          <TimePicker
+                              Margin="0,0,0,6"
+                              AutomationProperties.Name="End UTC time"
+                              ClockIdentifier="24HourClock"
+                              SelectedTime="{Binding ShardConfiguration.EndTime, Mode=TwoWay}" />
+                        </WrapPanel>
+                        <TextBox AutomationProperties.Name="End UTC (exclusive)" Text="{Binding ShardConfiguration.EndUtcText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                       </StackPanel>
                     </Grid>
+                    <StackPanel Spacing="5">
+                      <TextBlock Classes="sectionLabel" Text="SHARD SIZE (HOURS)" />
+                      <NumericUpDown AutomationProperties.Name="Interval hours" Minimum="0.01" Maximum="8760" Value="{Binding ShardConfiguration.IntervalHours, Mode=TwoWay}" />
+                    </StackPanel>
                   </StackPanel>
 
-                  <Border Height="1" Background="{DynamicResource DecorativeDividerBrush}" />
-
-                  <StackPanel Spacing="8">
-                    <TextBlock FontWeight="SemiBold" Text="Value dimensions" />
-                    <ItemsControl ItemsSource="{Binding ShardConfiguration.ValueDimensions}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="presentation:KustoShardValueDimensionViewModel">
-                          <Border
-                              Margin="0,0,0,8"
-                              Padding="10"
-                              Background="{DynamicResource SubtleSurfaceBrush}"
-                              BorderBrush="{DynamicResource DecorativeDividerBrush}"
-                              BorderThickness="1"
-                              CornerRadius="5">
-                            <Grid ColumnDefinitions="180,*" ColumnSpacing="12">
-                              <StackPanel Grid.Column="0" Spacing="4">
-                                <CheckBox Content="{Binding Name}" FontWeight="SemiBold" IsChecked="{Binding IsEnabled}" />
-                                <TextBlock Classes="tertiary" FontFamily="Cascadia Code, JetBrains Mono, Noto Sans Mono, monospace" FontSize="{DynamicResource TypeSmallSize}" Text="{Binding TypeName}" />
-                              </StackPanel>
-                              <StackPanel Grid.Column="1" Spacing="4">
-                                <TextBlock Classes="sectionLabel" Text="KQL LITERALS · ONE PER LINE" />
-                                <TextBox
-                                    MinHeight="58"
-                                    AcceptsReturn="True"
-                                  AutomationProperties.Name="{Binding Name, StringFormat='KQL literals, one per line: {0}'}"
-                                    IsEnabled="{Binding IsEnabled}"
-                                    Text="{Binding ValuesText, UpdateSourceTrigger=PropertyChanged}"
-                                    TextWrapping="NoWrap" />
-                              </StackPanel>
-                            </Grid>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-
-                  <Border Height="1" Background="{DynamicResource DecorativeDividerBrush}" />
-
-                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <StackPanel Grid.Column="0" Spacing="5">
-                      <TextBlock Classes="sectionLabel" Text="MAX CONCURRENCY" />
-                      <NumericUpDown AutomationProperties.Name="Max concurrency" Minimum="1" Maximum="32" Value="{Binding ShardConfiguration.MaximumConcurrency}" />
+                  <Expander Header="Value parameter shards" IsVisible="{Binding ShardConfiguration.HasValueDimensions}" IsExpanded="{Binding !ShardConfiguration.UseTimeDimension, Mode=OneTime}">
+                    <StackPanel Margin="0,8,0,0" Spacing="8">
+                      <ItemsControl ItemsSource="{Binding ShardConfiguration.ValueDimensions}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="presentation:KustoShardValueDimensionViewModel">
+                            <Border
+                                Margin="0,0,0,8"
+                                Padding="10"
+                                Background="{DynamicResource SubtleSurfaceBrush}"
+                                BorderBrush="{DynamicResource DecorativeDividerBrush}"
+                                BorderThickness="1"
+                                CornerRadius="5">
+                              <Grid ColumnDefinitions="160,*" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Spacing="4">
+                                  <CheckBox Content="{Binding Name}" FontWeight="SemiBold" IsChecked="{Binding IsEnabled}" />
+                                  <TextBlock Classes="tertiary" FontFamily="Cascadia Code, JetBrains Mono, Noto Sans Mono, monospace" FontSize="{DynamicResource TypeSmallSize}" Text="{Binding TypeName}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="4">
+                                  <TextBlock Classes="sectionLabel" Text="KQL VALUES · ONE PER LINE" />
+                                  <TextBox
+                                      MinHeight="58"
+                                      AcceptsReturn="True"
+                                      AutomationProperties.Name="{Binding Name, StringFormat='KQL values, one per line: {0}'}"
+                                      IsEnabled="{Binding IsEnabled}"
+                                      Text="{Binding ValuesText, UpdateSourceTrigger=PropertyChanged}"
+                                      TextWrapping="NoWrap" />
+                                </StackPanel>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="5">
-                      <TextBlock Classes="sectionLabel" Text="TRANSIENT RETRIES" />
-                      <NumericUpDown AutomationProperties.Name="Transient retries" Minimum="0" Maximum="10" Value="{Binding ShardConfiguration.MaximumRetryCount}" />
+                  </Expander>
+
+                  <Expander Header="Advanced settings">
+                    <StackPanel Margin="0,8,0,0" Spacing="12">
+                      <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding ShardConfiguration.UseTimeDimension}">
+                        <StackPanel Grid.Column="0" Spacing="5">
+                          <TextBlock Classes="sectionLabel" Text="START PARAMETER" />
+                          <ComboBox
+                              AutomationProperties.Name="Start parameter"
+                              ItemsSource="{Binding ShardConfiguration.DateTimeParameterNames}"
+                              SelectedItem="{Binding ShardConfiguration.StartParameterName}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="5">
+                          <TextBlock Classes="sectionLabel" Text="END PARAMETER" />
+                          <ComboBox
+                              AutomationProperties.Name="End parameter"
+                              ItemsSource="{Binding ShardConfiguration.DateTimeParameterNames}"
+                              SelectedItem="{Binding ShardConfiguration.EndParameterName}" />
+                        </StackPanel>
+                      </Grid>
+                      <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <StackPanel Grid.Column="0" Spacing="5">
+                          <TextBlock Classes="sectionLabel" Text="MAX CONCURRENCY" />
+                          <NumericUpDown AutomationProperties.Name="Max concurrency" Minimum="1" Maximum="32" Value="{Binding ShardConfiguration.MaximumConcurrency}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="5">
+                          <TextBlock Classes="sectionLabel" Text="TRANSIENT RETRIES" />
+                          <NumericUpDown AutomationProperties.Name="Transient retries" Minimum="0" Maximum="10" Value="{Binding ShardConfiguration.MaximumRetryCount}" />
+                        </StackPanel>
+                      </Grid>
                     </StackPanel>
-                  </Grid>
+                  </Expander>
 
                   <StackPanel Spacing="8">
                     <CheckBox
@@ -5123,13 +5242,23 @@
                     Grid.Column="1"
                     Classes="command"
                     Command="{Binding CloseShardQueryCommand}"
-                    Content="Close"
+                    Content="Cancel"
                     IsVisible="{Binding !IsRunningQuery}" />
                 <Button
                     Grid.Column="2"
                     Classes="primaryCommand"
+                    Command="{Binding ApplyShardQueryRewriteCommand}"
+                    IsVisible="{Binding HasPendingShardQueryRewrite}">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <LucideIcon Kind="GitBranch" Size="14" />
+                    <TextBlock Text="Update query" />
+                  </StackPanel>
+                </Button>
+                <Button
+                    Grid.Column="2"
+                    Classes="primaryCommand"
                     Command="{Binding RunShardedQueryCommand}"
-                    IsVisible="{Binding !IsRunningQuery}">
+                    IsVisible="{Binding ShowRunShardedQueryAction}">
                   <StackPanel Orientation="Horizontal" Spacing="7">
                     <LucideIcon Kind="Play" Size="14" />
                     <TextBlock Text="Run shards" />

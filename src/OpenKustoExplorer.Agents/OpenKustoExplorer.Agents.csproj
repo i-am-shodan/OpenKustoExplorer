@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Azure.Core" />
+    <PackageReference Include="OpenAI" />
+    <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="Microsoft.Agents.AI" />
+    <PackageReference Include="ModelContextProtocol.Core" />
+    <ProjectReference Include="..\OpenKustoExplorer.Application\OpenKustoExplorer.Application.csproj" />
+    <ProjectReference Include="..\OpenKustoExplorer.Kusto\OpenKustoExplorer.Kusto.csproj" />
+    <ProjectReference Include="..\OpenKustoExplorer.Portable\OpenKustoExplorer.Portable.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenKustoExplorer.Infrastructure.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Skills\BuiltIn\build-operational-dashboard\SKILL.md" LogicalName="OKE.Skill.build-operational-dashboard" />
+    <EmbeddedResource Include="Skills\BuiltIn\investigate-behavior\SKILL.md" LogicalName="OKE.Skill.investigate-behavior" />
+    <EmbeddedResource Include="Skills\BuiltIn\enrich-investigation-graph\SKILL.md" LogicalName="OKE.Skill.enrich-investigation-graph" />
+  </ItemGroup>
+
+</Project>

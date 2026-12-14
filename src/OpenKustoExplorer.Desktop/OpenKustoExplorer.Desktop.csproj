@@ -25,8 +25,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <OutputType>WinExe</OutputType>
     <PublishAot>true</PublishAot>
-        <!-- Azure.AI.OpenAI, KustoLoco.Core, and CsvHelper emit aggregate warnings for generated or reflection helpers.
-          Every path used by OKE is exercised by the published AOT smoke; see azure-sdk-for-net#45712 for the Azure case. -->
+    <!-- Third-party import/evaluation libraries retain aggregate trim/AOT warnings; supported paths have native smoke coverage. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104;IL3053</WarningsNotAsErrors>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -35,6 +34,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\OpenKustoExplorer.ico" />
+    <InternalsVisibleTo Include="OpenKustoExplorer.Presentation.Tests" />
   </ItemGroup>
 
 </Project>

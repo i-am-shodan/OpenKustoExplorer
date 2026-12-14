@@ -2,8 +2,10 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="AGUI.Server" />
     <PackageReference Include="Microsoft.Identity.Client" />
     <PackageReference Include="Microsoft.Identity.Web" />
+    <ProjectReference Include="..\OpenKustoExplorer.Agents\OpenKustoExplorer.Agents.csproj" />
     <ProjectReference Include="..\OpenKustoExplorer.Kusto\OpenKustoExplorer.Kusto.csproj" />
     <ProjectReference Include="..\OpenKustoExplorer.Local\OpenKustoExplorer.Local.csproj" />
     <ProjectReference Include="..\OpenKustoExplorer.Portable\OpenKustoExplorer.Portable.csproj" />

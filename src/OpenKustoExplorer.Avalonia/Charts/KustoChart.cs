@@ -572,7 +572,6 @@ public sealed class KustoChart : Control
                 DrawPie(context, plotBounds, visualization);
                 break;
             case KustoVisualizationKind.ScatterChart:
-            case KustoVisualizationKind.TimePivot:
                 DrawPoints(context, plotBounds, visualization);
                 break;
             case KustoVisualizationKind.TreeMap:

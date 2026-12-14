@@ -121,6 +121,7 @@ try {
             ].every(([name, outcome]) => profile.operations.some(operation => operation.name === name
               && operation.startTime >= startTime && operation.outcome === outcome));
           }, queryStartedAt, { timeout: 120000 });
+          await invoke(page, "query-idle");
           await capture(page, engine, viewport, "results");
           assert.deepEqual(errors, []);
         } catch (error) {

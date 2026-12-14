@@ -10,9 +10,11 @@
     <PackageReference Include="Avalonia.Controls.ColorPicker" />
     <PackageReference Include="Avalonia.Skia" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Markdig" />
   </ItemGroup>
 
   <ItemGroup>
+    <AvaloniaResource Include="Assets\Visualizations\*.png" />
     <EmbeddedResource
         Include="Icons\lucide-paths.txt"
         LogicalName="OpenKustoExplorer.Avalonia.Icons.lucide-paths.txt" />

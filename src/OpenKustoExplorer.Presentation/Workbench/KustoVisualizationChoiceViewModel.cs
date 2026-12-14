@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using OpenKustoExplorer.Application.Execution;
 
@@ -7,8 +8,11 @@ namespace OpenKustoExplorer.Presentation.Workbench;
 /// <summary>
 /// Presents one manually selectable Kusto visualization type.
 /// </summary>
-public sealed class KustoVisualizationChoiceViewModel
+public sealed class KustoVisualizationChoiceViewModel : ObservableObject
 {
+    private bool isSelected;
+    private string? unavailableReason;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="KustoVisualizationChoiceViewModel"/> class.
     /// </summary>
@@ -25,6 +29,7 @@ public sealed class KustoVisualizationChoiceViewModel
 
         Kind = kind;
         Label = label;
+        Descriptor = KustoVisualizationCatalog.Find(kind);
         SelectCommand = new RelayCommand(() => selectAction(Kind));
     }
 
@@ -37,6 +42,26 @@ public sealed class KustoVisualizationChoiceViewModel
     /// Gets the concise display label.
     /// </summary>
     public string Label { get; }
+
+    /// <summary>Gets the shared inline chart descriptor, when this is not a graph destination.</summary>
+    public KustoVisualizationDescriptor? Descriptor { get; }
+
+    /// <summary>Gets the complete self-contained example query.</summary>
+    public string ExampleQuery => Descriptor?.ExampleQuery ?? string.Empty;
+
+    /// <summary>Gets a value indicating whether this gallery choice is selected.</summary>
+    public bool IsSelected
+    {
+        get => isSelected;
+        internal set => SetProperty(ref isSelected, value);
+    }
+
+    /// <summary>Gets the local schema incompatibility reason, if any.</summary>
+    public string? UnavailableReason
+    {
+        get => unavailableReason;
+        private set => SetProperty(ref unavailableReason, value);
+    }
 
     /// <summary>
     /// Gets the command that renders this visualization.
@@ -55,23 +80,9 @@ public sealed class KustoVisualizationChoiceViewModel
     {
         ArgumentNullException.ThrowIfNull(selectAction);
 
-        KustoVisualizationChoiceViewModel[] choices =
-        [
-            new(KustoVisualizationKind.TimeChart, "Time", selectAction),
-            new(KustoVisualizationKind.LineChart, "Line", selectAction),
-            new(KustoVisualizationKind.ColumnChart, "Column", selectAction),
-            new(KustoVisualizationKind.BarChart, "Bar", selectAction),
-            new(KustoVisualizationKind.AreaChart, "Area", selectAction),
-            new(KustoVisualizationKind.StackedAreaChart, "Stacked area", selectAction),
-            new(KustoVisualizationKind.ScatterChart, "Scatter", selectAction),
-            new(KustoVisualizationKind.PieChart, "Pie", selectAction),
-            new(KustoVisualizationKind.TreeMap, "Treemap", selectAction),
-            new(KustoVisualizationKind.Card, "Card", selectAction),
-            new(KustoVisualizationKind.AnomalyChart, "Anomaly", selectAction),
-            new(KustoVisualizationKind.LadderChart, "Ladder", selectAction),
-            new(KustoVisualizationKind.PivotChart, "Pivot", selectAction),
-            new(KustoVisualizationKind.TimePivot, "Time pivot", selectAction),
-        ];
+        KustoVisualizationChoiceViewModel[] choices = KustoVisualizationCatalog.All
+            .Select(descriptor => new KustoVisualizationChoiceViewModel(descriptor.Kind, descriptor.Label, selectAction))
+            .ToArray();
 
         if (includeGraph)
         {
@@ -79,5 +90,14 @@ public sealed class KustoVisualizationChoiceViewModel
         }
 
         return Array.AsReadOnly(choices);
+    }
+
+    /// <summary>Refreshes compatibility without rendering or executing any query.</summary>
+    /// <param name="table">The current immutable result, if any.</param>
+    internal void UpdateCompatibility(KustoResultTable? table)
+    {
+        UnavailableReason = table is null
+            ? "No query result is loaded."
+            : KustoVisualizationRoleResolver.GetUnavailableReason(table.Columns, new KustoVisualization(Kind));
     }
 }

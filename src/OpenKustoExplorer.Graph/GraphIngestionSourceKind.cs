@@ -14,4 +14,9 @@ public enum GraphIngestionSourceKind
     /// A persisted scheduled query automation.
     /// </summary>
     Automation,
+
+    /// <summary>
+    /// An independently reviewed Agent proposal backed by retained OKE query evidence.
+    /// </summary>
+    Agent,
 }

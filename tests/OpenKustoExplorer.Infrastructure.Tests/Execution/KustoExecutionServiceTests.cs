@@ -6,6 +6,7 @@ using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Language;
 using OpenKustoExplorer.Kusto.Execution;
+using OpenKustoExplorer.Kusto.Language;
 
 namespace OpenKustoExplorer.Infrastructure.Tests.Execution;
 
@@ -119,7 +120,8 @@ public sealed class KustoExecutionServiceTests
         using JsonDocument requestBody = JsonDocument.Parse(handler.RequestBody);
         Assert.Equal("Samples", requestBody.RootElement.GetProperty("db").GetString());
         Assert.Equal("print Value=42", requestBody.RootElement.GetProperty("csl").GetString());
-        JsonElement options = requestBody.RootElement.GetProperty("properties").GetProperty("Options");
+        using JsonDocument properties = JsonDocument.Parse(requestBody.RootElement.GetProperty("properties").GetString()!);
+        JsonElement options = properties.RootElement.GetProperty("Options");
         Assert.Equal(KustoExecutionService.MaximumResultRowCount, options.GetProperty("truncationmaxrecords").GetInt32());
         Assert.True(options.GetProperty("request_readonly").GetBoolean());
         Assert.Equal("42", Assert.Single(Assert.Single(result.Tables).Rows).Values[0]);
@@ -160,9 +162,42 @@ public sealed class KustoExecutionServiceTests
 
         using JsonDocument requestBody = JsonDocument.Parse(handler.RequestBody);
         Assert.Equal(Query, requestBody.RootElement.GetProperty("csl").GetString());
-        JsonElement parameters = requestBody.RootElement.GetProperty("properties").GetProperty("Parameters");
+        Assert.Equal(JsonValueKind.String, requestBody.RootElement.GetProperty("properties").ValueKind);
+        using JsonDocument properties = JsonDocument.Parse(requestBody.RootElement.GetProperty("properties").GetString()!);
+        JsonElement parameters = properties.RootElement.GetProperty("Parameters");
         Assert.Equal("datetime(2026-10-15T00:00:00Z)", parameters.GetProperty("start").GetString());
         Assert.Equal("'west'", parameters.GetProperty("region").GetString());
+    }
+
+    /// <summary>Verifies automatically generated shard boundaries are bound through the ADX client-properties contract.</summary>
+    /// <returns>A task that completes after the rewritten query's request is inspected.</returns>
+    [Fact]
+    public async Task ExecuteAsyncBindsGeneratedTimeShardParameters()
+    {
+        const string Query = "RawLogs\n| where FirstConnection >= ago(3d)\n| summarize by Protocol";
+        KustoTimeShardRewrite rewrite = Assert.IsType<KustoTimeShardRewrite>(new KustoLanguageService().TryCreateTimeShardRewrite(Query));
+        const string Response = """{"Tables":[{"TableName":"PrimaryResult","Columns":[{"ColumnName":"Protocol","ColumnType":"string"}],"Rows":[["TCP"]]}]}""";
+        using CapturingHandler handler = new(Response);
+        using HttpClient httpClient = new(handler);
+        KustoExecutionService service = new(httpClient, new RecordingTokenProvider(), new HttpsKustoEndpointPolicy());
+
+        await service.ExecuteAsync(new KustoQueryRequest(
+            new Uri("https://help.kusto.windows.net"),
+            "Samples",
+            rewrite.QueryText,
+            [
+                new KustoQueryParameter(rewrite.StartParameterName, "datetime", "datetime(2026-10-20T00:00:00Z)"),
+                new KustoQueryParameter(rewrite.EndParameterName, "datetime", "datetime(2026-10-20T02:00:00Z)"),
+            ]));
+
+        using JsonDocument body = JsonDocument.Parse(handler.RequestBody);
+        Assert.Equal(rewrite.QueryText, body.RootElement.GetProperty("csl").GetString());
+        Assert.Equal(JsonValueKind.String, body.RootElement.GetProperty("properties").ValueKind);
+        using JsonDocument properties = JsonDocument.Parse(body.RootElement.GetProperty("properties").GetString()!);
+        JsonElement parameters = properties.RootElement.GetProperty("Parameters");
+        Assert.Equal("datetime(2026-10-20T00:00:00Z)", parameters.GetProperty(rewrite.StartParameterName).GetString());
+        Assert.Equal("datetime(2026-10-20T02:00:00Z)", parameters.GetProperty(rewrite.EndParameterName).GetString());
+        Assert.True(properties.RootElement.GetProperty("Options").GetProperty("request_readonly").GetBoolean());
     }
 
     /// <summary>

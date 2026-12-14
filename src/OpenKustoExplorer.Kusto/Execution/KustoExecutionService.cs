@@ -240,6 +240,33 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
         return requestMessage;
     }
 
+    private static string CreateClientRequestProperties(int maximumRowCount, IReadOnlyList<KustoQueryParameter> parameters)
+    {
+        using MemoryStream stream = new();
+        using (Utf8JsonWriter writer = new(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartObject("Options");
+            writer.WriteNumber("truncationmaxrecords", maximumRowCount);
+            writer.WriteBoolean("request_readonly", true);
+            writer.WriteEndObject();
+            if (parameters.Count > 0)
+            {
+                writer.WriteStartObject("Parameters");
+                foreach (KustoQueryParameter parameter in parameters)
+                {
+                    writer.WriteString(parameter.Name, parameter.Value);
+                }
+
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
     private static ByteArrayContent CreateRestContent(
         string databaseName,
         string commandText,
@@ -258,26 +285,7 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
             }
 
             writer.WriteString("csl", commandText);
-            writer.WritePropertyName("properties");
-            writer.WriteStartObject();
-            writer.WritePropertyName("Options");
-            writer.WriteStartObject();
-            writer.WriteNumber("truncationmaxrecords", maximumRowCount);
-            writer.WriteBoolean("request_readonly", true);
-            writer.WriteEndObject();
-            if (parameters.Count > 0)
-            {
-                writer.WritePropertyName("Parameters");
-                writer.WriteStartObject();
-                foreach (KustoQueryParameter parameter in parameters)
-                {
-                    writer.WriteString(parameter.Name, parameter.Value);
-                }
-
-                writer.WriteEndObject();
-            }
-
-            writer.WriteEndObject();
+            writer.WriteString("properties", CreateClientRequestProperties(maximumRowCount, parameters));
             writer.WriteEndObject();
         }
 

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
 
   <ItemGroup>
+    <PackageReference Include="AGUI.Client" />
     <ProjectReference Include="..\OpenKustoExplorer.Avalonia\OpenKustoExplorer.Avalonia.csproj" />
     <ProjectReference Include="..\OpenKustoExplorer.Kusto\OpenKustoExplorer.Kusto.csproj" />
     <ProjectReference Include="..\OpenKustoExplorer.Portable\OpenKustoExplorer.Portable.csproj" />

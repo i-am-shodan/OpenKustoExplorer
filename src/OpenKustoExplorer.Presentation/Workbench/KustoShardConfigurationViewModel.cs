@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Language;
 
@@ -12,6 +14,10 @@ namespace OpenKustoExplorer.Presentation.Workbench;
 /// </summary>
 public sealed class KustoShardConfigurationViewModel : ObservableObject
 {
+    private const string UtcTextFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
+    private static readonly TimeSpan DefaultLookback = TimeSpan.FromDays(30);
+
+    private readonly TimeProvider timeProvider;
     private bool persistToLocalhost;
     private string destinationDatabaseName = "Scratch";
     private string destinationTableName = "ShardedResults";
@@ -27,17 +33,27 @@ public sealed class KustoShardConfigurationViewModel : ObservableObject
     /// <summary>
     /// Initializes a new instance of the <see cref="KustoShardConfigurationViewModel"/> class.
     /// </summary>
-    public KustoShardConfigurationViewModel()
+    /// <param name="timeProvider">The clock used for default and quick-selection time ranges.</param>
+    public KustoShardConfigurationViewModel(TimeProvider timeProvider)
     {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        this.timeProvider = timeProvider;
         ValueDimensions = new ObservableCollection<KustoShardValueDimensionViewModel>();
         DateTimeParameterNames = Array.Empty<string>();
+        ApplyRecentRangeCommand = new RelayCommand<string>(ApplyRecentRange);
     }
+
+    /// <summary>Gets the command that sets a recent range from an invariant <see cref="TimeSpan"/> such as <c>7.00:00:00</c>.</summary>
+    public IRelayCommand<string> ApplyRecentRangeCommand { get; }
 
     /// <summary>Gets discovered datetime parameter names.</summary>
     public IReadOnlyList<string> DateTimeParameterNames { get; private set; }
 
     /// <summary>Gets discovered parameters available as typed value dimensions.</summary>
     public ObservableCollection<KustoShardValueDimensionViewModel> ValueDimensions { get; }
+
+    /// <summary>Gets a value indicating whether parameters other than the time boundaries are available.</summary>
+    public bool HasValueDimensions => ValueDimensions.Count > 0;
 
     /// <summary>Gets or sets a value indicating whether half-open time sharding is enabled.</summary>
     public bool UseTimeDimension
@@ -64,14 +80,58 @@ public sealed class KustoShardConfigurationViewModel : ObservableObject
     public string StartUtcText
     {
         get => startUtcText;
-        set => SetAndRefresh(ref startUtcText, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref startUtcText, value ?? string.Empty))
+            {
+                OnPropertyChanged(nameof(StartDate));
+                OnPropertyChanged(nameof(StartTime));
+                OnPropertyChanged(nameof(PreviewText));
+            }
+        }
     }
 
     /// <summary>Gets or sets the exclusive UTC end as invariant text.</summary>
     public string EndUtcText
     {
         get => endUtcText;
-        set => SetAndRefresh(ref endUtcText, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref endUtcText, value ?? string.Empty))
+            {
+                OnPropertyChanged(nameof(EndDate));
+                OnPropertyChanged(nameof(EndTime));
+                OnPropertyChanged(nameof(PreviewText));
+            }
+        }
+    }
+
+    /// <summary>Gets or sets the UTC calendar date of the inclusive start.</summary>
+    public DateTime? StartDate
+    {
+        get => TryParseUtc(StartUtcText)?.UtcDateTime.Date;
+        set => StartUtcText = ComposeUtcText(StartUtcText, value, null);
+    }
+
+    /// <summary>Gets or sets the UTC time of day of the inclusive start.</summary>
+    public TimeSpan? StartTime
+    {
+        get => TryParseUtc(StartUtcText)?.UtcDateTime.TimeOfDay;
+        set => StartUtcText = ComposeUtcText(StartUtcText, null, value);
+    }
+
+    /// <summary>Gets or sets the UTC calendar date of the exclusive end.</summary>
+    public DateTime? EndDate
+    {
+        get => TryParseUtc(EndUtcText)?.UtcDateTime.Date;
+        set => EndUtcText = ComposeUtcText(EndUtcText, value, null);
+    }
+
+    /// <summary>Gets or sets the UTC time of day of the exclusive end.</summary>
+    public TimeSpan? EndTime
+    {
+        get => TryParseUtc(EndUtcText)?.UtcDateTime.TimeOfDay;
+        set => EndUtcText = ComposeUtcText(EndUtcText, null, value);
     }
 
     /// <summary>Gets or sets the maximum duration of a time shard in hours.</summary>
@@ -142,12 +202,24 @@ public sealed class KustoShardConfigurationViewModel : ObservableObject
     /// </summary>
     /// <param name="parameters">Typed parameters discovered from the selected query.</param>
     /// <param name="localDatabaseName">The preferred Localhost destination database.</param>
+    /// <param name="suggestedStartUtc">The optional inferred inclusive start.</param>
+    /// <param name="suggestedEndUtc">The optional inferred exclusive end.</param>
     public void Reset(
         IReadOnlyList<KustoDeclaredQueryParameter> parameters,
-        string localDatabaseName)
+        string localDatabaseName,
+        DateTimeOffset? suggestedStartUtc = null,
+        DateTimeOffset? suggestedEndUtc = null)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentException.ThrowIfNullOrWhiteSpace(localDatabaseName);
+        if (suggestedStartUtc.HasValue != suggestedEndUtc.HasValue
+            || suggestedStartUtc >= suggestedEndUtc)
+        {
+            throw new ArgumentException(
+                "Suggested shard bounds must contain an inclusive start before an exclusive end.",
+                nameof(suggestedStartUtc));
+        }
+
         foreach (KustoShardValueDimensionViewModel dimension in ValueDimensions)
         {
             dimension.PropertyChanged -= OnDimensionPropertyChanged;
@@ -162,9 +234,10 @@ public sealed class KustoShardConfigurationViewModel : ObservableObject
         StartParameterName = FindPreferredName(DateTimeParameterNames, "start", 0);
         EndParameterName = FindPreferredName(DateTimeParameterNames, "end", 1);
         UseTimeDimension = DateTimeParameterNames.Count >= 2;
-        DateTimeOffset endUtc = DateTimeOffset.UtcNow;
-        StartUtcText = endUtc.AddDays(-1).ToString("O", CultureInfo.InvariantCulture);
-        EndUtcText = endUtc.ToString("O", CultureInfo.InvariantCulture);
+        DateTimeOffset endUtc = suggestedEndUtc ?? TruncateToMinute(timeProvider.GetUtcNow());
+        DateTimeOffset startUtc = suggestedStartUtc ?? endUtc - DefaultLookback;
+        StartUtcText = FormatUtc(startUtc);
+        EndUtcText = FormatUtc(endUtc);
         IntervalHours = 1;
         MaximumConcurrency = 4;
         MaximumRetryCount = 2;
@@ -175,12 +248,19 @@ public sealed class KustoShardConfigurationViewModel : ObservableObject
         bool enableFirstValue = !UseTimeDimension;
         foreach (KustoDeclaredQueryParameter parameter in parameters)
         {
+            if (UseTimeDimension && (string.Equals(parameter.Name, StartParameterName, StringComparison.Ordinal)
+                || string.Equals(parameter.Name, EndParameterName, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
             KustoShardValueDimensionViewModel dimension = new(parameter, enableFirstValue);
             enableFirstValue = false;
             dimension.PropertyChanged += OnDimensionPropertyChanged;
             ValueDimensions.Add(dimension);
         }
 
+        OnPropertyChanged(nameof(HasValueDimensions));
         OnPropertyChanged(nameof(PreviewText));
     }
 
@@ -213,6 +293,44 @@ public sealed class KustoShardConfigurationViewModel : ObservableObject
     {
         return names.FirstOrDefault(name => name.Contains(fragment, StringComparison.OrdinalIgnoreCase))
             ?? (names.Count > fallbackIndex ? names[fallbackIndex] : string.Empty);
+    }
+
+    private static string FormatUtc(DateTimeOffset value)
+    {
+        DateTimeOffset utc = value.ToUniversalTime();
+        return utc.Ticks % TimeSpan.TicksPerSecond == 0
+            ? utc.ToString(UtcTextFormat, CultureInfo.InvariantCulture)
+            : utc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
+    }
+
+    private static DateTimeOffset TruncateToMinute(DateTimeOffset value)
+    {
+        DateTimeOffset utc = value.ToUniversalTime();
+        return new DateTimeOffset(utc.Ticks - (utc.Ticks % TimeSpan.TicksPerMinute), TimeSpan.Zero);
+    }
+
+    private static DateTimeOffset? TryParseUtc(string value)
+    {
+        return DateTimeOffset.TryParse(
+            value,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out DateTimeOffset parsed)
+                ? parsed
+                : null;
+    }
+
+    private static string ComposeUtcText(string currentText, DateTime? date, TimeSpan? timeOfDay)
+    {
+        DateTimeOffset? current = TryParseUtc(currentText);
+        DateTime day = (date ?? current?.UtcDateTime ?? DateTime.UtcNow).Date;
+        TimeSpan time = timeOfDay ?? current?.UtcDateTime.TimeOfDay ?? TimeSpan.Zero;
+        if (date is null && timeOfDay is null)
+        {
+            return currentText;
+        }
+
+        return FormatUtc(new DateTimeOffset(DateTime.SpecifyKind(day + time, DateTimeKind.Utc)));
     }
 
     private static int GetWholeNumber(double value, int minimum, int maximum, string description)
@@ -291,14 +409,27 @@ public sealed class KustoShardConfigurationViewModel : ObservableObject
             TimeSpan.FromHours(IntervalHours));
     }
 
+    private void ApplyRecentRange(string? lookbackText)
+    {
+        if (!TimeSpan.TryParse(lookbackText, CultureInfo.InvariantCulture, out TimeSpan lookback)
+            || lookback <= TimeSpan.Zero)
+        {
+            throw new ArgumentException("A positive invariant time span is required.", nameof(lookbackText));
+        }
+
+        DateTimeOffset endUtc = TruncateToMinute(timeProvider.GetUtcNow());
+        StartUtcText = FormatUtc(endUtc - lookback);
+        EndUtcText = FormatUtc(endUtc);
+    }
+
     private void OnDimensionPropertyChanged(object? sender, PropertyChangedEventArgs eventArguments)
     {
         OnPropertyChanged(nameof(PreviewText));
     }
 
-    private void SetAndRefresh<T>(ref T storage, T value)
+    private void SetAndRefresh<T>(ref T storage, T value, [CallerMemberName] string? propertyName = null)
     {
-        if (SetProperty(ref storage, value))
+        if (SetProperty(ref storage, value, propertyName))
         {
             OnPropertyChanged(nameof(PreviewText));
         }

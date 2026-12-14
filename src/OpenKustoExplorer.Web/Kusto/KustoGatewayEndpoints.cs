@@ -69,6 +69,7 @@ internal static partial class KustoGatewayEndpoints
             .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
         routes.MapGet(KustoGatewayRoutes.LocalCatalog, GetLocalCatalogAsync);
         MapRecordingGateway(routes);
+        MapAgentGateway(routes);
         routes.MapPost(KustoGatewayRoutes.LocalDatabase, CreateLocalDatabaseAsync)
             .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
         routes.MapDelete(KustoGatewayRoutes.LocalDatabase, DeleteLocalDatabaseAsync)

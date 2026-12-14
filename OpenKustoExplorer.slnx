@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/OpenKustoExplorer.Agents/OpenKustoExplorer.Agents.csproj" />
     <Project Path="src/OpenKustoExplorer.Application/OpenKustoExplorer.Application.csproj" />
     <Project Path="src/OpenKustoExplorer.Avalonia/OpenKustoExplorer.Avalonia.csproj" />
     <Project Path="src/OpenKustoExplorer.Browser/OpenKustoExplorer.Browser.csproj" />

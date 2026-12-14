@@ -3,8 +3,7 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <PublishAot>true</PublishAot>
-        <!-- Azure.AI.OpenAI, KustoLoco.Core, and CsvHelper emit aggregate warnings for generated or reflection helpers.
-          Every path used by OKE is exercised by this published smoke; see azure-sdk-for-net#45712 for the Azure case. -->
+    <!-- Third-party import/evaluation libraries retain aggregate trim/AOT warnings; supported paths are exercised below. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104;IL3053</WarningsNotAsErrors>
   </PropertyGroup>
 

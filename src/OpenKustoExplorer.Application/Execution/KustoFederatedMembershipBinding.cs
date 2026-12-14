@@ -1,7 +1,7 @@
 namespace OpenKustoExplorer.Application.Execution;
 
 /// <summary>
-/// Binds one generated tabular membership marker to the remote leg that supplies its scalar values.
+/// Binds a generated membership marker to a remote result or a Localhost expression supplying scalar values.
 /// </summary>
 public sealed class KustoFederatedMembershipBinding
 {
@@ -24,12 +24,26 @@ public sealed class KustoFederatedMembershipBinding
         LeftExpression = leftExpression;
     }
 
+    /// <summary>Initializes a new instance of the <see cref="KustoFederatedMembershipBinding"/> class for a Localhost source.</summary>
+    /// <param name="placeholder">The generated membership marker.</param>
+    /// <param name="localQueryText">The local-only query whose first column supplies membership values.</param>
+    /// <param name="leftExpression">The scalar expression tested for membership.</param>
+    public KustoFederatedMembershipBinding(string placeholder, string localQueryText, string leftExpression)
+        : this(placeholder, 0, leftExpression)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(localQueryText);
+        LocalQueryText = localQueryText;
+    }
+
     /// <summary>Gets the local scalar expression tested for membership.</summary>
     public string LeftExpression { get; }
 
     /// <summary>Gets the marker in rewritten local KQL.</summary>
     public string Placeholder { get; }
 
-    /// <summary>Gets the zero-based source remote leg.</summary>
+    /// <summary>Gets the local membership source query, or <see langword="null"/> for a remote result.</summary>
+    public string? LocalQueryText { get; }
+
+    /// <summary>Gets the zero-based source remote leg when <see cref="LocalQueryText"/> is null.</summary>
     public int RemoteLegIndex { get; }
 }

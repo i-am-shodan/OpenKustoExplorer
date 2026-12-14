@@ -112,7 +112,11 @@ internal static class BrowserWorkbenchFactory
             performanceSink: performanceSink,
             localWorkspaceService: bootstrapContext.LocalhostWorkspace,
             federatedQueryService: gatewayClient,
-            shardedQueryService: bootstrapContext.LocalhostWorkspace);
+            shardedQueryService: bootstrapContext.LocalhostWorkspace,
+            agentService: new BrowserAgentService(gatewayClient),
+            agentGraphWorkspaceFactory: (runId, cancellationToken) => KustoAgentGraphWorkspace.CreateAsync(graphStore, runId, cancellationToken),
+            agentExtensionService: new BrowserAgentExtensionService(gatewayClient),
+            agentHistory: new BrowserAgentHistory(gatewayClient));
         BrowserInterop.MarkPerformance("viewmodel.create.complete");
 
         BrowserInterop.MarkPerformance("view.create.start");

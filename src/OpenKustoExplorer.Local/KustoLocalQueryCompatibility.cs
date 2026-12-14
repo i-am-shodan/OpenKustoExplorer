@@ -48,24 +48,29 @@ internal static class KustoLocalQueryCompatibility
     }
 
     /// <summary>
-    /// Rewrites evaluator paths whose third-party implementation requires reflection-based JSON metadata.
+    /// Rewrites reflection-dependent and unsupported scalar-filter evaluator paths into compatible equivalents.
     /// </summary>
     /// <param name="queryText">The local KQL query.</param>
     /// <returns>The equivalent query using OKE's AOT-safe compatibility functions.</returns>
     internal static string Rewrite(string queryText)
     {
         KustoCode code = KustoCode.Parse(queryText);
-        List<(int Start, int Length)> replacements = [];
+        List<(int Start, int Length, string Text)> replacements = [];
         code.Syntax.WalkNodes(node =>
         {
-            if (node is FunctionCallExpression call
+            if (node is FilterOperator { Condition: LiteralExpression literal } filter
+                && literal.LiteralValueInfo.Value is false)
+            {
+                replacements.Add((filter.TextStart, filter.Width, "take 0"));
+            }
+            else if (node is FunctionCallExpression call
                 && string.Equals(
                     call.Name.SimpleName,
                     ExtractAllFunctionName,
                     StringComparison.OrdinalIgnoreCase)
                 && call.ArgumentList.Expressions.Count == 2)
             {
-                replacements.Add((call.Name.TextStart, call.Name.Width));
+                replacements.Add((call.Name.TextStart, call.Name.Width, KustoLocoAotFunctions.ExtractAllFunctionName));
             }
         });
 
@@ -75,10 +80,10 @@ internal static class KustoLocalQueryCompatibility
         }
 
         StringBuilder rewritten = new(queryText);
-        foreach ((int start, int length) in replacements.OrderByDescending(item => item.Start))
+        foreach ((int start, int length, string replacement) in replacements.OrderByDescending(item => item.Start))
         {
             rewritten.Remove(start, length);
-            rewritten.Insert(start, KustoLocoAotFunctions.ExtractAllFunctionName);
+            rewritten.Insert(start, replacement);
         }
 
         return rewritten.ToString();

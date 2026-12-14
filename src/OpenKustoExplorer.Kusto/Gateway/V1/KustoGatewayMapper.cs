@@ -104,6 +104,7 @@ public static partial class KustoGatewayMapper
             Message = reply.Message,
             ProposedCypher = reply.ProposedCypher,
             ProposedQuery = reply.ProposedQuery,
+            ProposedVisualization = reply.ProposedVisualization is null ? null : ToGatewayVisualization(reply.ProposedVisualization),
             Version = KustoGatewayRoutes.Version,
         };
     }
@@ -120,7 +121,8 @@ public static partial class KustoGatewayMapper
         return new KustoCopilotReply(
             response.Message,
             response.ProposedQuery,
-            response.ProposedCypher);
+            response.ProposedCypher,
+            response.ProposedVisualization is null ? null : ToDomainVisualization(response.ProposedVisualization));
     }
 
     /// <summary>

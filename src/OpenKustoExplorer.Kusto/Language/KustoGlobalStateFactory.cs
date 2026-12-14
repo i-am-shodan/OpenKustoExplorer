@@ -14,22 +14,46 @@ internal static class KustoGlobalStateFactory
     /// </summary>
     /// <param name="databaseSchema">The database schema to bind.</param>
     /// <returns>The configured Kusto global state.</returns>
-    internal static GlobalState Create(KustoDatabaseSchema databaseSchema)
+    internal static GlobalState Create(KustoDatabaseSchema databaseSchema) => Create(databaseSchema, []);
+
+    /// <summary>Creates binding state with loaded schemas available to qualified references.</summary>
+    /// <param name="databaseSchema">The default cluster and database schema.</param>
+    /// <param name="knownDatabaseSchemas">The scoped snapshot of additional loaded schemas.</param>
+    /// <returns>The configured Kusto global state.</returns>
+    internal static GlobalState Create(KustoDatabaseSchema databaseSchema, IReadOnlyList<KustoDatabaseSchema> knownDatabaseSchemas)
     {
         ArgumentNullException.ThrowIfNull(databaseSchema);
+        ArgumentNullException.ThrowIfNull(knownDatabaseSchemas);
+        ClusterSymbol[] clusters = knownDatabaseSchemas.Append(databaseSchema)
+            .GroupBy(schema => GetClusterName(schema.ClusterName), StringComparer.OrdinalIgnoreCase)
+            .Select(group => new ClusterSymbol(
+                group.Key,
+                group.GroupBy(schema => schema.DatabaseName, StringComparer.OrdinalIgnoreCase)
+                    .Select(databases => CreateDatabaseSymbol(databases.Last())).ToArray()))
+            .ToArray();
+        ClusterSymbol activeCluster = clusters.First(cluster => string.Equals(
+            cluster.Name,
+            GetClusterName(databaseSchema.ClusterName),
+            StringComparison.OrdinalIgnoreCase));
+        return GlobalState.Default
+            .WithClusterList(clusters)
+            .WithCluster(activeCluster)
+            .WithDatabase(activeCluster.GetDatabase(databaseSchema.DatabaseName));
+    }
+
+    private static string GetClusterName(string name) => KustoFacts.GetHostName(name) ?? name;
+
+    private static DatabaseSymbol CreateDatabaseSymbol(KustoDatabaseSchema databaseSchema)
+    {
         IEnumerable<Symbol> tableSymbols = databaseSchema.Tables
             .Select(CreateTableSymbol)
             .Cast<Symbol>();
         IEnumerable<Symbol> functionSymbols = databaseSchema.Functions
             .Select(CreateFunctionSymbol)
             .Cast<Symbol>();
-        DatabaseSymbol databaseSymbol = new(
+        return new DatabaseSymbol(
             databaseSchema.DatabaseName,
             tableSymbols.Concat(functionSymbols).ToArray());
-        ClusterSymbol clusterSymbol = new(databaseSchema.ClusterName, databaseSymbol);
-        return GlobalState.Default
-            .WithCluster(clusterSymbol)
-            .WithDatabase(databaseSymbol);
     }
 
     private static FunctionSymbol CreateFunctionSymbol(KustoFunctionSchema functionSchema)

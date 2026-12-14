@@ -91,6 +91,9 @@ public static partial class KustoGatewayContracts
         /// <summary>Gets or initializes an optional complete KQL proposal.</summary>
         public string? ProposedQuery { get; init; }
 
+        /// <summary>Gets or initializes an optional chart-only proposal for already-loaded results.</summary>
+        public KustoGatewayVisualization? ProposedVisualization { get; init; }
+
         /// <summary>Gets or initializes the wire-protocol version.</summary>
         public int Version { get; init; }
     }

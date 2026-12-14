@@ -170,6 +170,43 @@ public sealed class GraphQueryStoreContractTests
         }
     }
 
+    /// <summary>Verifies reviewed additive writes reject same-generation observations committed afterward.</summary>
+    /// <returns>A task that completes after both stores reject stale content without another ingestion.</returns>
+    [Fact]
+    public async Task ReviewedContentPinRejectsInterveningAddOnBothStores()
+    {
+        string directoryPath = Path.Combine(Path.GetTempPath(), $"OpenKustoExplorer-Graph-Revision-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directoryPath);
+        try
+        {
+            using SqliteGraphStore sqlite = new(Path.Combine(directoryPath, "graph.db"));
+            using JsonGraphStore json = await JsonGraphStore.CreateAsync(new MemoryGraphSnapshotStore());
+            foreach (IGraphStore store in new IGraphStore[] { sqlite, json })
+            {
+                GraphStateSummary before = await store.GetStateAsync();
+                GraphWriteTarget reviewed = new(before.GraphId, before.GenerationId, before.IngestionCount);
+                await store.ImportAsync(CreateContractBatch(DateTimeOffset.UnixEpoch), GraphImportMode.Add);
+                GraphStateSummary intervening = await store.GetStateAsync();
+                Assert.Equal(before.GenerationId, intervening.GenerationId);
+
+                await Assert.ThrowsAsync<InvalidOperationException>(() => store.ImportAsync(
+                    reviewed,
+                    CreateContractBatch(DateTimeOffset.UnixEpoch.AddHours(1)),
+                    GraphImportMode.Add));
+
+                GraphStateSummary after = await store.GetStateAsync();
+                Assert.Equal(intervening.IngestionCount, after.IngestionCount);
+                Assert.Equal(intervening.EntityCount, after.EntityCount);
+                Assert.Equal(intervening.Snapshot, after.Snapshot);
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            Directory.Delete(directoryPath, true);
+        }
+    }
+
     private static async Task<QueryResults> ExecuteOnBothBackendsAsync(string queryText)
     {
         string directoryPath = Path.Combine(

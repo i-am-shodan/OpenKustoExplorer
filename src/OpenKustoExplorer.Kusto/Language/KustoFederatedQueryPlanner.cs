@@ -80,7 +80,7 @@ public sealed class KustoFederatedQueryPlanner : IKustoFederatedQueryPlanner
 
         List<KustoFederatedMembershipBinding> membershipBindings = [];
         CollectMembershipBindings(
-            code.Syntax,
+            block,
             queryText,
             remoteAliases,
             remoteRanges,
@@ -93,6 +93,18 @@ public sealed class KustoFederatedQueryPlanner : IKustoFederatedQueryPlanner
             remoteLegs,
             membershipBindings);
         return true;
+    }
+
+    /// <summary>Finds literal table targets without planning execution or loading schema/data.</summary>
+    /// <param name="queryText">The source query text.</param>
+    /// <returns>The distinct referenced Localhost/ADX database targets.</returns>
+    internal static IReadOnlyList<KustoDataSourceTarget> GetReferencedDataSources(string queryText)
+    {
+        return FindQualifiedTables(KustoCode.Parse(queryText).Syntax)
+            .Select(reference => reference.IsLocalhost
+                ? KustoDataSourceTarget.CreateLocalhost(reference.DatabaseName)
+                : KustoDataSourceTarget.CreateAdx(NormalizeClusterUri(reference.ClusterName), reference.DatabaseName))
+            .Distinct().ToArray();
     }
 
     private static string ApplyReplacements(string text, IEnumerable<TextReplacement> replacements)
@@ -145,14 +157,14 @@ public sealed class KustoFederatedQueryPlanner : IKustoFederatedQueryPlanner
     }
 
     private static void CollectMembershipBindings(
-        SyntaxNode syntax,
+        QueryBlock block,
         string queryText,
         Dictionary<string, int> remoteAliases,
         IReadOnlyCollection<TextRange> remoteRanges,
         List<TextReplacement> replacements,
         List<KustoFederatedMembershipBinding> membershipBindings)
     {
-        syntax.WalkNodes(node =>
+        block.WalkNodes(node =>
         {
             if (node is not InExpression expression
                 || remoteRanges.Any(range => range.Contains(expression.TextStart)))
@@ -167,6 +179,7 @@ public sealed class KustoFederatedQueryPlanner : IKustoFederatedQueryPlanner
                 .ToArray();
             if (referencedAliases.Length == 0)
             {
+                CollectLocalMembershipBinding(block, expression, queryText, replacements, membershipBindings);
                 return;
             }
 
@@ -190,6 +203,40 @@ public sealed class KustoFederatedQueryPlanner : IKustoFederatedQueryPlanner
                 remoteAliases[reference.SimpleName],
                 queryText.Substring(expression.Left.TextStart, expression.Left.Width)));
         });
+    }
+
+    private static void CollectLocalMembershipBinding(
+        QueryBlock block,
+        InExpression expression,
+        string queryText,
+        List<TextReplacement> replacements,
+        List<KustoFederatedMembershipBinding> bindings)
+    {
+        if (expression.Right.Expressions.Count != 1 || expression.Right.Expressions[0].Element is not NameReference reference
+            || !string.Equals(expression.Operator.Text, "in", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        LetStatement? declaration = block.Statements.Select(statement => statement.Element).OfType<LetStatement>()
+            .FirstOrDefault(statement => statement.Name.SimpleName == reference.SimpleName);
+        if (declaration is null || declaration.Expression is not (PipeExpression or NameReference or PathExpression))
+        {
+            return;
+        }
+
+        int prefixLength = block.Statements
+            .Where(statement => statement.TextStart + statement.Width <= expression.TextStart)
+            .Select(statement => statement.TextStart + statement.Width)
+            .DefaultIfEmpty(0).Max();
+        string prefix = ApplyReplacements(queryText[..prefixLength], replacements.Where(replacement => replacement.Start + replacement.Length <= prefixLength));
+        string localSource = string.Concat(prefix.AsSpan(), Environment.NewLine.AsSpan(), queryText.AsSpan(reference.TextStart, reference.Width));
+        string placeholder = CreateUniqueName(queryText, "__oke_membership_", bindings.Count);
+        replacements.Add(new TextReplacement(expression.TextStart, expression.Width, placeholder));
+        bindings.Add(new KustoFederatedMembershipBinding(
+            placeholder,
+            localSource,
+            queryText.Substring(expression.Left.TextStart, expression.Left.Width)));
     }
 
     private static string CreateUniqueName(string queryText, string prefix, int startIndex)

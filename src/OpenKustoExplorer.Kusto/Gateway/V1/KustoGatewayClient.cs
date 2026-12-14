@@ -40,6 +40,89 @@ public sealed partial class KustoGatewayClient :
         this.httpClient = httpClient;
     }
 
+    /// <summary>
+    /// Starts one same-origin Agent stream using the existing authenticated session.
+    /// </summary>
+    /// <param name="payload">The bounded explicit application run request.</param>
+    /// <param name="cancellationToken">Cancels the request and its active server operation.</param>
+    /// <returns>The caller-owned streamed HTTP response.</returns>
+    public Task<HttpResponseMessage> StartAgentRunAsync(byte[] payload, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        return SendAgentActionAsync("api/v1/agent/run", payload, cancellationToken);
+    }
+
+    /// <summary>
+    /// Responds once to a server-issued pending action; ownership is independently checked by the BFF.
+    /// </summary>
+    /// <param name="runId">The originating run.</param>
+    /// <param name="actionId">The exact server-issued pending action.</param>
+    /// <param name="approved">The user's independent decision.</param>
+    /// <param name="cancellationToken">Cancels delivery.</param>
+    /// <returns>A task that completes after the server accepts or rejects the response.</returns>
+    public async Task RespondAgentApprovalAsync(Guid runId, Guid actionId, bool approved, CancellationToken cancellationToken = default)
+    {
+        byte[] payload = approved ? "{\"approved\":true}"u8.ToArray() : "{\"approved\":false}"u8.ToArray();
+        using HttpResponseMessage response = await SendAgentActionAsync(
+            $"api/v1/agent/{runId:D}/approval/{actionId:D}", payload, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Returns bounded untrusted local context for one server-issued fixed frontend action.</summary>
+    /// <param name="runId">The originating run.</param>
+    /// <param name="actionId">The exact server-issued action identifier.</param>
+    /// <param name="value">The selected local-context projection, never credentials or execution authority.</param>
+    /// <param name="cancellationToken">Cancels delivery.</param>
+    /// <returns>A task that completes after the owner-bound response is checked.</returns>
+    public async Task RespondAgentContextAsync(Guid runId, Guid actionId, string value, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (value.Length > 16_384)
+        {
+            throw new InvalidDataException("The local-context result exceeds its size limit.");
+        }
+
+        using MemoryStream bytes = new();
+        using (Utf8JsonWriter writer = new(bytes))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("result", value);
+            writer.WriteEndObject();
+        }
+
+        using HttpResponseMessage response = await SendAgentActionAsync(
+            $"api/v1/agent/{runId:D}/context/{actionId:D}", bytes.ToArray(), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Invokes one fixed user-owned extension management action through the same-origin session.</summary>
+    /// <param name="action">catalog, import, trust, inspect, enable, remove, or export; never a model-defined route.</param>
+    /// <param name="payload">The explicit bounded management arguments.</param>
+    /// <param name="cancellationToken">Cancels delivery and response reading.</param>
+    /// <returns>The bounded explicit metadata/portable-definition response.</returns>
+    public Task<string> ManageAgentExtensionsAsync(string action, byte[] payload, CancellationToken cancellationToken = default)
+    {
+        if (action is not ("catalog" or "import" or "trust" or "inspect" or "enable" or "remove" or "export"))
+        {
+            throw new ArgumentException("The extension management action is not supported.", nameof(action));
+        }
+
+        return ReadAgentActionAsync("api/v1/agent/extensions/" + action, payload, 8 * 1024 * 1024, 8 * 1024 * 1024, cancellationToken);
+    }
+
+    /// <summary>Invokes fixed owner-only retained-history actions, never an execution replay route.</summary>
+    /// <param name="action">The exact catalog, load or delete action.</param>
+    /// <param name="payload">The bounded explicit run identifier, never an owner or storage path.</param>
+    /// <param name="cancellationToken">Cancels transport.</param>
+    /// <returns>The bounded owner history/checkpoint response.</returns>
+    public Task<string> ManageAgentHistoryAsync(string action, byte[] payload, CancellationToken cancellationToken = default)
+    {
+        if (action is not ("catalog" or "load" or "delete"))
+        {
+            throw new ArgumentException("The run-history action is not supported.", nameof(action));
+        }
+
+        return ReadAgentActionAsync("api/v1/agent/history/" + action, payload, 1024, 72 * 1024 * 1024, cancellationToken);
+    }
+
     /// <inheritdoc />
     public async Task<KustoQueryResult> ExecuteAsync(
         KustoQueryRequest request,
@@ -586,6 +669,51 @@ public sealed partial class KustoGatewayClient :
 
         return summary
             ?? throw new InvalidDataException("The Kusto gateway returned no graph export summary.");
+    }
+
+    private async Task<string> ReadAgentActionAsync(string route, byte[] payload, int requestLimit, int responseLimit, CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage response = await SendAgentActionAsync(route, payload, requestLimit, cancellationToken).ConfigureAwait(false);
+        using Stream body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using MemoryStream bytes = new();
+        byte[] buffer = new byte[16_384];
+        int read;
+        while ((read = await body.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            if (bytes.Length + read > responseLimit)
+            {
+                throw new InvalidDataException("The owner Agent action response exceeds its limit.");
+            }
+
+            await bytes.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+
+        return System.Text.Encoding.UTF8.GetString(bytes.ToArray());
+    }
+
+    private Task<HttpResponseMessage> SendAgentActionAsync(string route, byte[] payload, CancellationToken cancellationToken)
+        => SendAgentActionAsync(route, payload, 1024 * 1024, cancellationToken);
+
+    private async Task<HttpResponseMessage> SendAgentActionAsync(string route, byte[] payload, int maximumBytes, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (payload.Length > maximumBytes)
+        {
+            throw new InvalidDataException("The agent request exceeds its payload limit.");
+        }
+
+        KustoGatewaySessionResponse current = await GetSessionAsync(cancellationToken).ConfigureAwait(false);
+        using HttpRequestMessage request = new(HttpMethod.Post, route) { Content = new ByteArrayContent(payload) };
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        request.Headers.Add(KustoGatewayRoutes.AntiforgeryHeaderName, current.AntiforgeryToken);
+        HttpResponseMessage response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            response.Dispose();
+            throw new HttpRequestException("The authenticated Agent action was rejected by the Web host.");
+        }
+
+        return response;
     }
 
     private async Task<T> GetAsync<T>(

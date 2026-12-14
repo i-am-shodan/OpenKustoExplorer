@@ -10,6 +10,94 @@ namespace OpenKustoExplorer.Local.Tests;
 /// </summary>
 public sealed class KustoFederatedQueryServiceTests
 {
+    /// <summary>Verifies a local shard result can filter an explicitly remote table through a tabular let expression.</summary>
+    /// <param name="scenario">The matching, empty, escaping, case or remote-limit scenario.</param>
+    /// <returns>A task that completes after exact string membership is evaluated.</returns>
+    [Theory]
+    [InlineData("matches")]
+    [InlineData("empty")]
+    [InlineData("escaping")]
+    [InlineData("case-sensitive")]
+    [InlineData("remote-limit")]
+    [InlineData("oversized")]
+    [InlineData("placeholder-value")]
+    public async Task LocalShardResultsFilterRemoteLogsThroughLetMembership(string scenario)
+    {
+        const string Query = """
+            let IPs=ShardedResults
+            | summarize by IPAddress;
+            let RawLogs=cluster('https://remote.kusto.windows.net').database('Telemetry').RawLogs;
+            RawLogs
+            | where IPAddress in (IPs)
+            """;
+        string rootPath = Path.Combine(Path.GetTempPath(), $"OpenKustoExplorer-LocalMembership-{Guid.NewGuid():N}");
+        try
+        {
+            using FileKustoLocalDatabaseStore store = new(rootPath);
+            using KustoLocoLocalQueryService localQuery = new(store);
+            KustoLocalWorkspaceService workspace = new(store, localQuery, new KustoLocoLocalDataImporter());
+            string firstValue = scenario switch
+            {
+                "escaping" => "quoted\" and \\ value",
+                "placeholder-value" => "__oke_membership_0001",
+                _ => "192.0.2.1",
+            };
+            string localFirstValue = scenario == "case-sensitive" ? "lowercase" : firstValue;
+            string remoteFirstValue = scenario == "case-sensitive" ? "LOWERCASE" : firstValue;
+            object?[] lookupValues = scenario switch
+            {
+                "empty" => [],
+                "oversized" => Enumerable.Range(0, 10_001).Select(index => (object?)index.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray(),
+                _ => [localFirstValue, "198.51.100.10", localFirstValue],
+            };
+            await workspace.ReplaceTableAsync(new KustoLocalTable(
+                "Scratch",
+                "ShardedResults",
+                [new KustoLocalColumn("IPAddress", typeof(string), lookupValues)]));
+            StubRemoteQueryService remote = new()
+            {
+                Result = new KustoQueryResult(
+                    [new KustoResultTable(
+                        "PrimaryResult",
+                        [new("IPAddress", "string"), new("Protocol", "string")],
+                        [new([remoteFirstValue, "HTTP"]), new(["203.0.113.42", "SSH"]), new(["198.51.100.10", "HTTPS"])])],
+                    TimeSpan.Zero,
+                    completeness: scenario == "remote-limit" ? KustoQueryResultCompleteness.RecordLimitReached : KustoQueryResultCompleteness.Complete),
+            };
+            KustoFederatedQueryService service = new(new KustoFederatedQueryPlanner(), remote, workspace);
+
+            if (scenario == "oversized")
+            {
+                InvalidDataException exception = await Assert.ThrowsAsync<InvalidDataException>(() => service.ExecuteAsync(Query, "Scratch"));
+                Assert.Contains("10000", exception.Message, StringComparison.Ordinal);
+            }
+            else
+            {
+                string query = scenario == "placeholder-value" ? Query + "\n| where IPAddress in (IPs)" : Query;
+                KustoQueryResult result = await service.ExecuteAsync(query, "Scratch");
+                KustoResultTable table = Assert.Single(result.Tables);
+                string[] expected = scenario switch
+                {
+                    "empty" => [],
+                    "case-sensitive" => ["198.51.100.10"],
+                    _ => [firstValue, "198.51.100.10"],
+                };
+                Assert.Equal(expected, table.Rows.Select(row => row.Values[0]));
+                Assert.Equal(remote.Result.Completeness, result.Completeness);
+            }
+
+            KustoLocalDatabaseInfo database = Assert.Single(await workspace.GetDatabasesAsync());
+            Assert.Equal(["ShardedResults"], database.Tables.Select(table => table.Name));
+        }
+        finally
+        {
+            if (Directory.Exists(rootPath))
+            {
+                Directory.Delete(rootPath, true);
+            }
+        }
+    }
+
     /// <summary>
     /// Verifies a remote string projection can filter matching string values in a Localhost table.
     /// </summary>
@@ -148,11 +236,18 @@ public sealed class KustoFederatedQueryServiceTests
 
     private sealed class StubRemoteQueryService : IKustoQueryService
     {
+        public KustoQueryResult? Result { get; init; }
+
         public Task<KustoQueryResult> ExecuteAsync(
             KustoQueryRequest request,
             CancellationToken cancellationToken = default)
         {
             Assert.Equal("Telemetry", request.DatabaseName);
+            if (Result is not null)
+            {
+                return Task.FromResult(Result);
+            }
+
             KustoResultTable table = new(
                 "PrimaryResult",
                 [

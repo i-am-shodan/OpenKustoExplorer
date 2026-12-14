@@ -1,8 +1,9 @@
-using Azure.AI.OpenAI;
 using Azure.Identity;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
+using OpenKustoExplorer.Agents;
 using OpenKustoExplorer.Application.Assistance;
+using OpenKustoExplorer.Web.Hosting.Agents;
 using static OpenKustoExplorer.Kusto.Gateway.V1.KustoGatewayContracts;
 
 namespace OpenKustoExplorer.Web.Assistance;
@@ -10,7 +11,7 @@ namespace OpenKustoExplorer.Web.Assistance;
 /// <summary>
 /// Executes stateless Azure OpenAI turns with managed identity credentials.
 /// </summary>
-internal sealed class AzureOpenAIWebCopilotService : IWebCopilotService, IDisposable
+internal sealed class AzureOpenAIWebCopilotService : IWebCopilotService, IWebAgentClientFactory, IDisposable
 {
     private static readonly TimeSpan ResponseTimeout = TimeSpan.FromMinutes(2);
     private readonly Lock clientGate = new();
@@ -47,6 +48,17 @@ internal sealed class AzureOpenAIWebCopilotService : IWebCopilotService, IDispos
         ObjectDisposedException.ThrowIf(isDisposed, this);
         ValidateConfiguration();
         return new KustoCopilotModel(options.Deployment, options.Deployment);
+    }
+
+    /// <inheritdoc />
+    public IChatClient GetAgentClient(string model)
+    {
+        if (!string.Equals(GetModel().Id, model, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("The requested agent model is not configured by this Web host.");
+        }
+
+        return GetOrCreateClient();
     }
 
     /// <inheritdoc />
@@ -125,8 +137,8 @@ internal sealed class AzureOpenAIWebCopilotService : IWebCopilotService, IDispos
             credentialOptions.ManagedIdentityClientId = options.ManagedIdentityClientId.Trim();
         }
 
-        AzureOpenAIClient azureClient = new(endpoint, new DefaultAzureCredential(credentialOptions));
-        return new ChatClientBuilder(azureClient.GetChatClient(options.Deployment).AsIChatClient()).Build();
+        OpenAI.Chat.ChatClient azureClient = KustoAzureOpenAIClientFactory.Create(endpoint, options.Deployment, new DefaultAzureCredential(credentialOptions));
+        return new ChatClientBuilder(azureClient.AsIChatClient()).Build();
     }
 
     private IChatClient GetOrCreateClient()

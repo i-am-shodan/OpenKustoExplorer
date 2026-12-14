@@ -1,5 +1,7 @@
 using Avalonia;
 using Microsoft.Extensions.DependencyInjection;
+using OpenKustoExplorer.Agents;
+using OpenKustoExplorer.Application.Agents;
 using OpenKustoExplorer.Application.Assistance;
 using OpenKustoExplorer.Application.Automations;
 using OpenKustoExplorer.Application.Connections;
@@ -36,78 +38,10 @@ namespace OpenKustoExplorer.Desktop;
 /// </summary>
 internal static class Program
 {
-    [STAThread]
-    private static int Main(string[] arguments)
+    /// <summary>Registers host-owned services without starting providers, opening stores or launching the workbench.</summary>
+    /// <returns>The Desktop composition and singleton ownership graph.</returns>
+    internal static ServiceCollection CreateServices()
     {
-        KustoPerformanceTrace.RecordStartupMilestone("startup.main.entered");
-        ServiceProvider? serviceProvider = null;
-        int exitCode = 1;
-        UnhandledExceptionEventHandler unhandledExceptionHandler = (_, eventArguments) =>
-        {
-            if (eventArguments.ExceptionObject is Exception exception)
-            {
-                CrashReportFallback.Show(exception);
-            }
-        };
-        AppDomain.CurrentDomain.UnhandledException += unhandledExceptionHandler;
-
-        try
-        {
-            ServiceCollection services;
-            using (KustoPerformanceTrace.Measure("startup.services.register"))
-            {
-                services = CreateServices();
-            }
-
-            using (KustoPerformanceTrace.Measure("startup.services.build"))
-            {
-                serviceProvider = services.BuildServiceProvider(
-                    new ServiceProviderOptions
-                    {
-                        ValidateOnBuild = true,
-                        ValidateScopes = true,
-                    });
-            }
-
-            AppBuilder applicationBuilder;
-            using (KustoPerformanceTrace.Measure("startup.avalonia.configure"))
-            {
-                applicationBuilder = BuildAvaloniaApp(serviceProvider);
-            }
-
-            exitCode = applicationBuilder.StartWithClassicDesktopLifetime(arguments);
-        }
-        catch (Exception exception)
-        {
-            CrashReportFallback.Show(exception);
-        }
-        finally
-        {
-            AppDomain.CurrentDomain.UnhandledException -= unhandledExceptionHandler;
-
-            if (serviceProvider is not null)
-            {
-                try
-                {
-                    // Dispose asynchronously so IAsyncDisposable singletons release SDK sessions and child processes.
-                    serviceProvider.DisposeAsync().AsTask().GetAwaiter().GetResult();
-                }
-                catch (Exception exception)
-                {
-                    CrashReportFallback.Show(exception);
-                    exitCode = 1;
-                }
-            }
-
-            KustoPerformanceTrace.Flush();
-        }
-
-        return exitCode;
-    }
-
-    private static ServiceCollection CreateServices()
-    {
-        DeleteLegacyRecordedSessionFiles();
         ServiceCollection services = new();
         services.AddSingleton<KustoQueryService>();
         services.AddSingleton<IKustoQueryService>(serviceProvider => serviceProvider.GetRequiredService<KustoQueryService>());
@@ -192,7 +126,36 @@ internal static class Program
                 serviceProvider.GetRequiredService<IKustoRecordedRelationPlanner>(),
                 serviceProvider.GetRequiredService<IKustoRecordedChainQueryGenerator>()));
         services.AddSingleton<IKustoLanguageService, KustoLanguageService>();
+        services.AddSingleton(_ =>
+        {
+            KustoAgentFileStore store = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenKustoExplorer", "agent-extensions.json"));
+            return new KustoAgentExtensionService(
+                true,
+                store.LoadAsync,
+                store.SaveAsync,
+                (profile, executableHash, token) => profile.Transport == "http"
+                    ? KustoAgentMcpConnection.ConnectRemoteAsync(profile, new KustoAgentNetworkPolicy(endpoint => endpoint == profile.Endpoint && endpoint.IsDefaultPort), Environment.GetEnvironmentVariable, cancellationToken: token)
+                    : KustoAgentMcpConnection.ConnectStdioAsync(profile, true, executableHash ?? string.Empty, Environment.GetEnvironmentVariable, token));
+        });
+        services.AddSingleton<IKustoAgentExtensionService>(provider => provider.GetRequiredService<KustoAgentExtensionService>());
+        services.AddSingleton(_ => new KustoAgentRunJournal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenKustoExplorer", "agent-runs")));
+        services.AddSingleton<IKustoAgentHistory>(provider => provider.GetRequiredService<KustoAgentRunJournal>());
+        services.AddSingleton<IKustoAgentService>(serviceProvider => new KustoDesktopAgentService(
+            serviceProvider.GetRequiredService<IKustoAIProviderConfiguration>(),
+            serviceProvider.GetRequiredService<GitHubCopilotKustoService>(),
+            async (target, cancellationToken) => target.Kind == KustoDataSourceKind.Adx
+                ? await serviceProvider.GetRequiredService<IKustoCatalogService>().GetDatabaseSchemaAsync(target.ClusterUri!, target.DatabaseName, cancellationToken)
+                : KustoLocalSchemaProjection.Create((await serviceProvider.GetRequiredService<IKustoLocalDatabaseStore>().GetDatabasesAsync(cancellationToken))
+                    .Single(database => database.Name == target.DatabaseName)),
+            (target, query, cancellationToken) => target.Kind == KustoDataSourceKind.Adx
+                ? serviceProvider.GetRequiredService<IKustoQueryService>().ExecuteAsync(new KustoQueryRequest(target.ClusterUri!, target.DatabaseName, query), cancellationToken)
+                : serviceProvider.GetRequiredService<IKustoLocalQueryService>().ExecuteAsync(new KustoLocalQueryRequest(target.DatabaseName, query), cancellationToken),
+            serviceProvider.GetRequiredService<KustoAgentExtensionService>(),
+            serviceProvider.GetRequiredService<IKustoCatalogService>().GetDatabasesAsync,
+            serviceProvider.GetRequiredService<KustoAgentRunJournal>()));
         services.AddSingleton<IKustoApplicationUpdateService, GitHubKustoApplicationUpdateService>();
+        services.AddSingleton<Func<Guid, CancellationToken, Task<OpenKustoExplorer.Application.Agents.IKustoAgentGraphWorkspace>>>(
+            provider => (runId, cancellationToken) => OpenKustoExplorer.Portable.Graphs.KustoAgentGraphWorkspace.CreateAsync(provider.GetRequiredService<IGraphStore>(), runId, cancellationToken));
         services.AddSingleton<MainWindowViewModel>();
         services.AddSingleton(serviceProvider =>
             new MainWindow(
@@ -202,6 +165,75 @@ internal static class Program
                 serviceProvider.GetRequiredService<IKustoApplicationUpdateService>()));
 
         return services;
+    }
+
+    [STAThread]
+    private static int Main(string[] arguments)
+    {
+        KustoPerformanceTrace.RecordStartupMilestone("startup.main.entered");
+        ServiceProvider? serviceProvider = null;
+        int exitCode = 1;
+        UnhandledExceptionEventHandler unhandledExceptionHandler = (_, eventArguments) =>
+        {
+            if (eventArguments.ExceptionObject is Exception exception)
+            {
+                CrashReportFallback.Show(exception);
+            }
+        };
+        AppDomain.CurrentDomain.UnhandledException += unhandledExceptionHandler;
+
+        try
+        {
+            ServiceCollection services;
+            using (KustoPerformanceTrace.Measure("startup.services.register"))
+            {
+                DeleteLegacyRecordedSessionFiles();
+                services = CreateServices();
+            }
+
+            using (KustoPerformanceTrace.Measure("startup.services.build"))
+            {
+                serviceProvider = services.BuildServiceProvider(
+                    new ServiceProviderOptions
+                    {
+                        ValidateOnBuild = true,
+                        ValidateScopes = true,
+                    });
+            }
+
+            AppBuilder applicationBuilder;
+            using (KustoPerformanceTrace.Measure("startup.avalonia.configure"))
+            {
+                applicationBuilder = BuildAvaloniaApp(serviceProvider);
+            }
+
+            exitCode = applicationBuilder.StartWithClassicDesktopLifetime(arguments);
+        }
+        catch (Exception exception)
+        {
+            CrashReportFallback.Show(exception);
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.UnhandledException -= unhandledExceptionHandler;
+
+            if (serviceProvider is not null)
+            {
+                try
+                {
+                    serviceProvider.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                }
+                catch (Exception exception)
+                {
+                    CrashReportFallback.Show(exception);
+                    exitCode = 1;
+                }
+            }
+
+            KustoPerformanceTrace.Flush();
+        }
+
+        return exitCode;
     }
 
     private static void DeleteLegacyRecordedSessionFiles()

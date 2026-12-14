@@ -10,7 +10,8 @@ internal sealed class KustoAuthenticationSession : IDisposable
 {
     private readonly IKustoAuthenticationClient publicClientApplication;
     private readonly Action<AuthenticationResult> authenticationCompleted;
-    private readonly SemaphoreSlim tokenGate = new(1, 1);
+    private readonly KustoAuthenticationGate authenticationGate;
+    private readonly bool ownsAuthenticationGate;
     private readonly string[] scopes;
 
     /// <summary>
@@ -19,10 +20,12 @@ internal sealed class KustoAuthenticationSession : IDisposable
     /// <param name="metadata">The cluster-advertised authentication settings.</param>
     /// <param name="publicClientApplication">The process-lifetime shared authentication client.</param>
     /// <param name="authenticationCompleted">Records the successfully authenticated account.</param>
+    /// <param name="authenticationGate">The shared desktop authentication retry gate.</param>
     public KustoAuthenticationSession(
         KustoAuthenticationMetadata metadata,
         IKustoAuthenticationClient publicClientApplication,
-        Action<AuthenticationResult> authenticationCompleted)
+        Action<AuthenticationResult> authenticationCompleted,
+        KustoAuthenticationGate? authenticationGate = null)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(publicClientApplication);
@@ -30,6 +33,8 @@ internal sealed class KustoAuthenticationSession : IDisposable
 
         this.publicClientApplication = publicClientApplication;
         this.authenticationCompleted = authenticationCompleted;
+        this.authenticationGate = authenticationGate ?? new KustoAuthenticationGate();
+        ownsAuthenticationGate = authenticationGate is null;
         scopes = [$"{metadata.ServiceResourceId.TrimEnd('/')}/.default"];
     }
 
@@ -40,21 +45,10 @@ internal sealed class KustoAuthenticationSession : IDisposable
     /// <returns>A bearer access token for the Kusto service.</returns>
     public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken)
     {
-        await tokenGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        AuthenticationResult? result;
-
-        try
-        {
-            result = await TryAcquireTokenSilentlyAsync(cancellationToken).ConfigureAwait(false);
-            result ??= await publicClientApplication
-                .AcquireTokenInteractiveAsync(scopes, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        finally
-        {
-            tokenGate.Release();
-        }
-
+        AuthenticationResult result = await authenticationGate.GetAccessTokenAsync(
+            TryAcquireTokenSilentlyAsync,
+            token => publicClientApplication.AcquireTokenInteractiveAsync(scopes, token),
+            cancellationToken).ConfigureAwait(false);
         authenticationCompleted(result);
         return result.AccessToken;
     }
@@ -62,7 +56,10 @@ internal sealed class KustoAuthenticationSession : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        tokenGate.Dispose();
+        if (ownsAuthenticationGate)
+        {
+            authenticationGate.Dispose();
+        }
     }
 
     private async Task<AuthenticationResult?> TryAcquireTokenSilentlyAsync(CancellationToken cancellationToken)

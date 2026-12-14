@@ -8,6 +8,44 @@ namespace OpenKustoExplorer.Infrastructure.Tests.Language;
 /// </summary>
 public sealed class KustoFederatedQueryPlannerTests
 {
+    /// <summary>Verifies local shard membership is evaluated locally and not left to the incompatible native in path.</summary>
+    [Fact]
+    public void PlanBindsLocalShardMembershipWithItsLetPrelude()
+    {
+        const string Query = """
+            let IPs=ShardedResults | summarize by IPAddress;
+            let RawLogs=cluster('https://remote.kusto.windows.net').database('Telemetry').RawLogs;
+            RawLogs | where IPAddress in (IPs)
+            """;
+
+        KustoFederatedQueryPlan plan = new KustoFederatedQueryPlanner().Plan(Query, "Scratch");
+
+        KustoFederatedMembershipBinding binding = Assert.Single(plan.MembershipBindings);
+        Assert.NotNull(binding.LocalQueryText);
+        Assert.Contains("let IPs=ShardedResults | summarize by IPAddress;", binding.LocalQueryText, StringComparison.Ordinal);
+        Assert.EndsWith("IPs", binding.LocalQueryText, StringComparison.Ordinal);
+        Assert.DoesNotContain("cluster(", binding.LocalQueryText, StringComparison.Ordinal);
+        Assert.Equal("IPAddress", binding.LeftExpression);
+        Assert.Contains(binding.Placeholder, plan.LocalQueryText, StringComparison.Ordinal);
+        Assert.DoesNotContain("ShardedResults", Assert.Single(plan.RemoteLegs).Request.QueryText, StringComparison.Ordinal);
+    }
+
+    /// <summary>Verifies ordinary scalar in expressions are not mistaken for tabular membership sources.</summary>
+    [Fact]
+    public void PlanLeavesScalarLetMembershipUnchanged()
+    {
+        const string Query = """
+            let Wanted = "HTTP";
+            let Remote = cluster('https://remote.kusto.windows.net').database('Telemetry').Events;
+            Remote | where Protocol in (Wanted)
+            """;
+
+        KustoFederatedQueryPlan plan = new KustoFederatedQueryPlanner().Plan(Query, "Scratch");
+
+        Assert.Empty(plan.MembershipBindings);
+        Assert.Contains("Protocol in (Wanted)", plan.LocalQueryText, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Verifies a remote-only let expression is staged and a qualified Localhost table is rewritten by syntax span.
     /// </summary>

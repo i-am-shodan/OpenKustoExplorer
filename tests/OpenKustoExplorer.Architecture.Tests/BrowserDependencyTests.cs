@@ -1,5 +1,6 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using OpenKustoExplorer.Agents;
 using OpenKustoExplorer.Desktop.Charts;
 using OpenKustoExplorer.Kusto.Execution;
 using OpenKustoExplorer.Kusto.Language;
@@ -12,6 +13,27 @@ namespace OpenKustoExplorer.Architecture.Tests;
 /// </summary>
 public sealed class BrowserDependencyTests
 {
+    /// <summary>
+    /// Verifies the agent integration reuses the framework without acquiring host or UI implementations.
+    /// </summary>
+    [Fact]
+    public void AgentRuntimeDoesNotReferenceHostImplementations()
+    {
+        string[] referencedAssemblyNames = typeof(KustoAgentFactory).Assembly
+            .GetReferencedAssemblies()
+            .Select(assemblyName => assemblyName.Name ?? string.Empty)
+            .ToArray();
+
+        Assert.Contains("Microsoft.Agents.AI", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Infrastructure", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Presentation", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Avalonia", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Desktop", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Browser", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Web", referencedAssemblyNames);
+        Assert.DoesNotContain("GitHub.Copilot.SDK", referencedAssemblyNames);
+    }
+
     /// <summary>
     /// Verifies that Desktop and Browser consume language intelligence from the shared Kusto assembly.
     /// </summary>
@@ -34,6 +56,7 @@ public sealed class BrowserDependencyTests
             .Select(assemblyName => assemblyName.Name ?? string.Empty)
             .ToArray();
 
+        Assert.DoesNotContain("OpenKustoExplorer.Agents", referencedAssemblyNames);
         Assert.DoesNotContain("OpenKustoExplorer.Infrastructure", referencedAssemblyNames);
         Assert.DoesNotContain("OpenKustoExplorer.Desktop", referencedAssemblyNames);
         Assert.DoesNotContain("OpenKustoExplorer.Browser", referencedAssemblyNames);
@@ -54,6 +77,7 @@ public sealed class BrowserDependencyTests
             .Select(assemblyName => assemblyName.Name ?? string.Empty)
             .ToArray();
 
+        Assert.DoesNotContain("OpenKustoExplorer.Agents", referencedAssemblyNames);
         Assert.DoesNotContain("OpenKustoExplorer.Infrastructure", referencedAssemblyNames);
         Assert.DoesNotContain("OpenKustoExplorer.Desktop", referencedAssemblyNames);
         Assert.DoesNotContain("Lucide.Avalonia", referencedAssemblyNames);
@@ -105,6 +129,7 @@ public sealed class BrowserDependencyTests
         string[] referencedAssemblyNames = GetReferencedAssemblyNames(browserAssemblyPath);
         string[] referencedTypeNames = GetReferencedTypeNames(browserAssemblyPath);
 
+        Assert.DoesNotContain("OpenKustoExplorer.Agents", referencedAssemblyNames);
         Assert.DoesNotContain("OpenKustoExplorer.Infrastructure", referencedAssemblyNames);
         Assert.DoesNotContain("OpenKustoExplorer.Local", referencedAssemblyNames);
         Assert.DoesNotContain("OpenKustoExplorer.Desktop", referencedAssemblyNames);

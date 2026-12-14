@@ -54,6 +54,7 @@ $testProjects = @(
     'tests/OpenKustoExplorer.Web.Tests/OpenKustoExplorer.Web.Tests.csproj'
 )
 $expectedProjects = @(
+    'OpenKustoExplorer.Agents'
     'OpenKustoExplorer.Application'
     'OpenKustoExplorer.Avalonia'
     'OpenKustoExplorer.Desktop'

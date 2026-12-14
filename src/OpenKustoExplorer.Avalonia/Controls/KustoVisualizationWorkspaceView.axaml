@@ -1,0 +1,85 @@
+<UserControl
+    x:Class="OpenKustoExplorer.Desktop.Controls.KustoVisualizationWorkspaceView"
+    x:CompileBindings="True"
+    x:DataType="presentation:KustoVisualizationWorkspaceViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="clr-namespace:OpenKustoExplorer.Desktop.Controls"
+    xmlns:avaloniaEdit="using:AvaloniaEdit"
+    xmlns:presentation="clr-namespace:OpenKustoExplorer.Presentation.Workbench;assembly=OpenKustoExplorer.Presentation">
+  <StackPanel Margin="10,4" Spacing="4">
+    <Button
+        x:Name="ChangeVisualizationButton"
+        Classes="command"
+        HorizontalAlignment="Left"
+        Command="{Binding ChangeVisualizationCommand}"
+        IsVisible="{Binding !IsPickerVisible}"
+        AutomationProperties.Name="Change visualization">
+      <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="ChartNoAxesCombined" Size="14" /><TextBlock Text="Change visualization" /></StackPanel>
+    </Button>
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4" IsVisible="{Binding IsPickerVisible}">
+    <ListBox
+        Height="84"
+        ItemsSource="{Binding Choices}"
+        SelectedItem="{Binding SelectedChoice}"
+        Background="Transparent"
+        BorderThickness="0"
+        ScrollViewer.HorizontalScrollBarVisibility="Auto"
+        ScrollViewer.VerticalScrollBarVisibility="Disabled"
+        AutomationProperties.Name="Visualization type gallery">
+      <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ListBox.ItemsPanel>
+      <ListBox.Styles><Style Selector="ListBoxItem"><Setter Property="Padding" Value="3" /><Setter Property="Margin" Value="0,0,5,0" /></Style></ListBox.Styles>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="presentation:KustoVisualizationChoiceViewModel">
+          <StackPanel Width="110" Spacing="2" ToolTip.Tip="{Binding UnavailableReason}" DoubleTapped="OnChartDoubleTapped">
+            <controls:KustoVisualizationPreview Height="42" Kind="{Binding Kind}" AutomationProperties.Name="{Binding Label}" />
+            <TextBlock Text="{Binding Label}" FontSize="{DynamicResource TypeCompactSize}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <Button Classes="command" Command="{Binding ApplyChartCommand}" ToolTip.Tip="{Binding CompatibilityText}" AutomationProperties.Name="Apply selected visualization">
+          <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="ChartNoAxesCombined" Size="14" /><TextBlock Text="Apply chart" /></StackPanel>
+        </Button>
+        <Button Classes="command" Command="{Binding ToggleExampleCommand}" AutomationProperties.Name="Show visualization example query">
+          <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="Code" Size="14" /><TextBlock Text="Example" /></StackPanel>
+        </Button>
+        <Button Classes="treeAction" Click="OnCopyExampleClick" ToolTip.Tip="Copy example query" AutomationProperties.Name="Copy visualization example query"><LucideIcon Kind="Copy" Size="14" /></Button>
+        <Button Classes="command" Command="{Binding OpenExampleCommand}" AutomationProperties.Name="Open visualization example in new tab">
+          <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="PanelsTopLeft" Size="14" /><TextBlock Text="Open example" /></StackPanel>
+        </Button>
+        <Button Classes="command" Command="{Binding SuggestChartCommand}" AutomationProperties.Name="Suggest chart with AI">
+          <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="Sparkles" Size="14" /><TextBlock Text="Suggest chart" /></StackPanel>
+        </Button>
+        <Button Classes="command" Command="{Binding ApplySuggestionCommand}" IsVisible="{Binding CanApplySuggestion}" AutomationProperties.Name="Apply AI chart suggestion">
+          <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="ChartNoAxesCombined" Size="14" /><TextBlock Text="Apply suggestion" /></StackPanel>
+        </Button>
+        <Button Classes="treeAction" Command="{Binding CancelSuggestionCommand}" IsVisible="{Binding SuggestChartCommand.IsRunning}" ToolTip.Tip="Cancel chart suggestion" AutomationProperties.Name="Cancel AI chart suggestion"><LucideIcon Kind="X" Size="14" /></Button>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="2" MaxHeight="140" IsVisible="{Binding ShowExample}" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource DecorativeDividerBrush}" BorderThickness="1">
+      <avaloniaEdit:TextEditor
+          x:Name="ExampleEditor"
+          MinHeight="90"
+          MaxHeight="138"
+          IsReadOnly="True"
+          ShowLineNumbers="True"
+          Background="Transparent"
+          Foreground="{DynamicResource TextPrimaryBrush}"
+          FontFamily="Cascadia Code, JetBrains Mono, Noto Sans Mono, monospace"
+          FontSize="12"
+          HorizontalScrollBarVisibility="Auto"
+          VerticalScrollBarVisibility="Auto"
+          AutomationProperties.Name="Visualization example KQL" />
+    </Border>
+    <ScrollViewer Grid.Row="3" MaxHeight="75" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="3">
+        <TextBlock Text="{Binding SuggestionText}" TextWrapping="Wrap" FontSize="{DynamicResource TypeCompactSize}" />
+        <TextBlock Text="{Binding SuggestionDetails}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="{DynamicResource TypeCompactSize}" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+  </StackPanel>
+</UserControl>

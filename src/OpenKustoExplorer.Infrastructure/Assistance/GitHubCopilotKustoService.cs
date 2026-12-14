@@ -311,6 +311,36 @@ public sealed class GitHubCopilotKustoService : IKustoCopilotService, IDisposabl
             : PermissionDecision.Reject("Open Kusto Explorer allows only explicitly enabled read-only tools.");
     }
 
+    /// <summary>
+    /// Creates an isolated agent role using the already configured host-owned Copilot runtime.
+    /// </summary>
+    /// <param name="name">The role name.</param>
+    /// <param name="model">The pinned model.</param>
+    /// <param name="instructions">The approved role instructions.</param>
+    /// <param name="scope">The independently approved run scope.</param>
+    /// <param name="tools">The candidate host functions.</param>
+    /// <param name="cancellationToken">Cancels initialization.</param>
+    /// <returns>The isolated SDK role.</returns>
+    internal async Task<Microsoft.Agents.AI.AIAgent> CreateAgentAsync(
+        string name,
+        string model,
+        string instructions,
+        OpenKustoExplorer.Agents.KustoAgentToolScope scope,
+        IReadOnlyList<Microsoft.Extensions.AI.AIFunction> tools,
+        CancellationToken cancellationToken)
+    {
+        await turnGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            CopilotClient activeClient = await GetOrCreateClientAsync(cancellationToken).ConfigureAwait(false);
+            return KustoCopilotAgentFactory.Create(activeClient, name, model, instructions, scope, tools);
+        }
+        finally
+        {
+            turnGate.Release();
+        }
+    }
+
     private static async Task StopClientAsync(CopilotClient activeClient)
     {
         try

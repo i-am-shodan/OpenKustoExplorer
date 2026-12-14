@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Text;
+using Kusto.Language;
+using Kusto.Language.Syntax;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Local;
 
@@ -140,10 +142,13 @@ public sealed class KustoFederatedQueryService : IKustoFederatedQueryService
             stagedTableNames.Add(plan.RemoteLegs[index].StagedTableName);
         }
 
-        string localQueryText = ApplyMembershipBindings(plan, primaryTables);
-        return await workspace.ExecuteAsync(
+        string localQueryText = await ApplyMembershipBindingsAsync(plan, primaryTables, workspace, cancellationToken).ConfigureAwait(false);
+        KustoQueryResult result = await workspace.ExecuteAsync(
             new KustoLocalQueryRequest(plan.LocalDatabaseName, localQueryText),
             cancellationToken).ConfigureAwait(false);
+        return remoteResults.Any(remote => remote.Completeness != KustoQueryResultCompleteness.Complete)
+            ? new KustoQueryResult(result.Tables, result.Duration, result.Visualization, KustoQueryResultCompleteness.RecordLimitReached)
+            : result;
     }
 
     private static async Task EnsureStagingTablesAvailableAsync(
@@ -172,19 +177,55 @@ public sealed class KustoFederatedQueryService : IKustoFederatedQueryService
         }
     }
 
-    private static string ApplyMembershipBindings(
+    private static async Task<string> ApplyMembershipBindingsAsync(
         KustoFederatedQueryPlan plan,
-        KustoResultTable[] primaryTables)
+        KustoResultTable[] primaryTables,
+        IKustoLocalWorkspaceService workspace,
+        CancellationToken cancellationToken)
     {
-        string queryText = plan.LocalQueryText;
+        Dictionary<string, string> predicates = new(StringComparer.Ordinal);
         foreach (KustoFederatedMembershipBinding binding in plan.MembershipBindings)
         {
-            KustoResultTable table = primaryTables[binding.RemoteLegIndex];
+            cancellationToken.ThrowIfCancellationRequested();
+            KustoResultTable table;
+            if (binding.LocalQueryText is string localSource)
+            {
+                localSource = ReplaceMembershipMarkers(localSource, predicates);
+                KustoQueryResult values = await workspace.ExecuteAsync(
+                    new KustoLocalQueryRequest(plan.LocalDatabaseName, localSource), cancellationToken).ConfigureAwait(false);
+                table = values.Tables.Count > 0 ? values.Tables[0]
+                    : throw new InvalidDataException("A local in source must return a primary table.");
+            }
+            else
+            {
+                table = primaryTables[binding.RemoteLegIndex];
+            }
+
             string predicate = CreateMembershipPredicate(table, binding.LeftExpression);
-            queryText = queryText.Replace(binding.Placeholder, predicate, StringComparison.Ordinal);
+            predicates.Add(binding.Placeholder, predicate);
         }
 
-        return queryText;
+        return ReplaceMembershipMarkers(plan.LocalQueryText, predicates);
+    }
+
+    private static string ReplaceMembershipMarkers(string queryText, Dictionary<string, string> predicates)
+    {
+        List<(int Start, int Length, string Text)> replacements = [];
+        KustoCode.Parse(queryText).Syntax.WalkNodes(node =>
+        {
+            if (node is NameReference reference && predicates.TryGetValue(reference.SimpleName, out string? predicate))
+            {
+                replacements.Add((reference.TextStart, reference.Width, predicate));
+            }
+        });
+        StringBuilder builder = new(queryText);
+        foreach ((int start, int length, string text) in replacements.OrderByDescending(item => item.Start))
+        {
+            builder.Remove(start, length);
+            builder.Insert(start, text);
+        }
+
+        return builder.ToString();
     }
 
     private static string CreateMembershipPredicate(

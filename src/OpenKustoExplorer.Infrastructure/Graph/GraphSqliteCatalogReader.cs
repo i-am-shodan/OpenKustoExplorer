@@ -99,6 +99,18 @@ internal static class GraphSqliteCatalogReader
         GraphWriteTarget target)
     {
         ValidateSnapshot(connection, target.Snapshot, transaction);
+        if (target.ExpectedIngestionCount is long expected)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "SELECT COUNT(*) FROM graph_ingestions WHERE generation_id = $generationId;";
+            command.Parameters.AddWithValue("$generationId", FormatGuid(target.ExpectedGenerationId));
+            long actual = (long)(command.ExecuteScalar() ?? 0L);
+            if (actual != expected)
+            {
+                throw new InvalidOperationException("The graph observations changed after review. Refresh and review the proposal again.");
+            }
+        }
     }
 
     /// <summary>

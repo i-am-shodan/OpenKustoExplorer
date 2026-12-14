@@ -8,6 +8,37 @@ namespace OpenKustoExplorer.Application.Language;
 /// </summary>
 public interface IKustoLanguageService
 {
+    /// <summary>Finds explicit literal cluster/database targets referenced by a query without loading metadata.</summary>
+    /// <param name="text">The query text already available to the caller.</param>
+    /// <returns>The referenced provider targets, without contacting any service.</returns>
+    public IReadOnlyList<OpenKustoExplorer.Application.Connections.KustoDataSourceTarget> GetReferencedDataSources(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return [];
+    }
+
+    /// <summary>Validates Localhost execution/federation syntax without executing or loading data.</summary>
+    /// <param name="text">The proposed complete KQL.</param>
+    /// <param name="localDatabaseName">The selected Localhost database.</param>
+    /// <returns>A local capability error, or <see langword="null"/> when the supported form is valid.</returns>
+    public string? GetLocalQueryValidationError(string text, string localDatabaseName)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentException.ThrowIfNullOrWhiteSpace(localDatabaseName);
+        return null;
+    }
+
+    /// <summary>
+    /// Creates a reviewable typed time-shard rewrite for one unparameterized query.
+    /// </summary>
+    /// <param name="text">The complete query block text.</param>
+    /// <returns>The conservative rewrite, or <see langword="null"/> when no unambiguous relative-time predicate exists.</returns>
+    public KustoTimeShardRewrite? TryCreateTimeShardRewrite(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return null;
+    }
+
     /// <summary>
     /// Gets typed parameters declared in one KQL query block.
     /// </summary>
@@ -57,6 +88,23 @@ public interface IKustoLanguageService
         KustoDatabaseSchema databaseSchema,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Gets help with already-loaded schemas available to qualified references.</summary>
+    /// <param name="text">The complete KQL document.</param>
+    /// <param name="position">The document position.</param>
+    /// <param name="databaseSchema">The default database schema.</param>
+    /// <param name="knownDatabaseSchemas">The immutable snapshot of loaded database schemas.</param>
+    /// <param name="cancellationToken">Cancels language analysis.</param>
+    /// <returns>Contextual syntax help, when available.</returns>
+    public KustoSyntaxHelp? GetSyntaxHelp(
+        string text,
+        int position,
+        KustoDatabaseSchema databaseSchema,
+        IReadOnlyList<KustoDatabaseSchema> knownDatabaseSchemas,
+        CancellationToken cancellationToken)
+    {
+        return GetSyntaxHelp(text, position, databaseSchema, cancellationToken);
+    }
+
     /// <summary>
     /// Analyzes KQL source text using the supplied active database schema.
     /// </summary>
@@ -78,6 +126,23 @@ public interface IKustoLanguageService
         KustoDatabaseSchema databaseSchema,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Analyzes KQL with loaded schemas available to cluster/database-qualified references.</summary>
+    /// <param name="text">The complete KQL document.</param>
+    /// <param name="caretPosition">The completion position.</param>
+    /// <param name="databaseSchema">The default database schema for unqualified names.</param>
+    /// <param name="knownDatabaseSchemas">The immutable snapshot of loaded database schemas.</param>
+    /// <param name="cancellationToken">Cancels language analysis.</param>
+    /// <returns>The classifications, completions and diagnostics.</returns>
+    public KustoLanguageAnalysis Analyze(
+        string text,
+        int caretPosition,
+        KustoDatabaseSchema databaseSchema,
+        IReadOnlyList<KustoDatabaseSchema> knownDatabaseSchemas,
+        CancellationToken cancellationToken)
+    {
+        return Analyze(text, caretPosition, databaseSchema, cancellationToken);
+    }
+
     /// <summary>
     /// Analyzes document classifications and diagnostics without computing caret-specific completion or help data.
     /// </summary>
@@ -93,5 +158,22 @@ public interface IKustoLanguageService
         CancellationToken cancellationToken = default)
     {
         return Analyze(text, caretPosition, databaseSchema, cancellationToken);
+    }
+
+    /// <summary>Analyzes document classifications and diagnostics with loaded qualified-reference schemas.</summary>
+    /// <param name="text">The complete KQL document.</param>
+    /// <param name="caretPosition">The document position.</param>
+    /// <param name="databaseSchema">The default database schema.</param>
+    /// <param name="knownDatabaseSchemas">The immutable snapshot of loaded database schemas.</param>
+    /// <param name="cancellationToken">Cancels language analysis.</param>
+    /// <returns>The document classifications and diagnostics.</returns>
+    public KustoLanguageAnalysis AnalyzeDocument(
+        string text,
+        int caretPosition,
+        KustoDatabaseSchema databaseSchema,
+        IReadOnlyList<KustoDatabaseSchema> knownDatabaseSchemas,
+        CancellationToken cancellationToken)
+    {
+        return AnalyzeDocument(text, caretPosition, databaseSchema, cancellationToken);
     }
 }

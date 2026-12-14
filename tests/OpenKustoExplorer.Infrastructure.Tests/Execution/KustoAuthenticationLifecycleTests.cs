@@ -55,6 +55,187 @@ public sealed class KustoAuthenticationLifecycleTests
     }
 
     /// <summary>
+    /// Verifies failed background sign-ins stop opening browsers across cluster sessions.
+    /// </summary>
+    /// <returns>A task that completes after the retry limit is reached.</returns>
+    [Fact]
+    public async Task FailedAuthenticationStopsBackgroundPromptsAcrossClusters()
+    {
+        TestAuthenticationClient client = new()
+        {
+            HasAccount = false,
+            Interactive = _ => throw new MsalClientException("authentication_canceled", "Sign-in was not completed."),
+        };
+        using KustoQueryService service = new(new HttpClient(new MetadataHandler()), _ => client);
+        IKustoAccessTokenProvider provider = service;
+
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            Uri cluster = new($"https://attempt{attempt}.kusto.windows.net");
+            await Assert.ThrowsAsync<MsalClientException>(() => provider.GetAccessTokenAsync(cluster));
+        }
+
+        await Assert.ThrowsAsync<MsalUiRequiredException>(() => provider.GetAccessTokenAsync(new Uri("https://another.kusto.windows.net")));
+        Assert.Equal(3, client.InteractiveCalls);
+    }
+
+    /// <summary>
+    /// Verifies only a successful manual sign-in re-enables background authentication.
+    /// </summary>
+    /// <param name="succeeds">Whether the manual sign-in succeeds.</param>
+    /// <returns>A task that completes after the manual retry and background check.</returns>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ManualQueryCanRetryAfterBackgroundLimit(bool succeeds)
+    {
+        TestAuthenticationClient client = new()
+        {
+            HasAccount = false,
+            Interactive = _ => throw new MsalClientException("authentication_canceled", "Sign-in was not completed."),
+        };
+        using KustoQueryService service = new(new HttpClient(new MetadataHandler()), _ => client);
+        IKustoAccessTokenProvider provider = service;
+        Uri cluster = new("https://test.kusto.windows.net");
+
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            await Assert.ThrowsAsync<MsalClientException>(() => provider.GetAccessTokenAsync(cluster));
+        }
+
+        using (service.BeginUserInitiatedQuery())
+        {
+            if (succeeds)
+            {
+                client.Interactive = null;
+                Assert.Equal("test-token", await provider.GetAccessTokenAsync(cluster));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<MsalClientException>(() => provider.GetAccessTokenAsync(cluster));
+                await Assert.ThrowsAsync<MsalUiRequiredException>(() => provider.GetAccessTokenAsync(cluster));
+            }
+        }
+
+        Assert.Equal(4, client.InteractiveCalls);
+
+        if (succeeds)
+        {
+            client.HasAccount = false;
+            Assert.Equal("test-token", await provider.GetAccessTokenAsync(cluster));
+            Assert.Equal(5, client.InteractiveCalls);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<MsalUiRequiredException>(() => provider.GetAccessTokenAsync(cluster));
+            Assert.Equal(4, client.InteractiveCalls);
+
+            using (service.BeginUserInitiatedQuery())
+            {
+                await Assert.ThrowsAsync<MsalClientException>(() => provider.GetAccessTokenAsync(cluster));
+            }
+
+            Assert.Equal(5, client.InteractiveCalls);
+        }
+    }
+
+    /// <summary>
+    /// Verifies a manual retry does not authorize concurrent background requests to open a browser.
+    /// </summary>
+    /// <returns>A task that completes after the manual and background requests fail.</returns>
+    [Fact]
+    public async Task ManualQueryScopeDoesNotEnableConcurrentBackgroundPrompts()
+    {
+        TestAuthenticationClient client = new()
+        {
+            HasAccount = false,
+            Interactive = _ => throw new MsalClientException("authentication_canceled", "Sign-in was not completed."),
+        };
+        using KustoQueryService service = new(new HttpClient(new MetadataHandler()), _ => client);
+        IKustoAccessTokenProvider provider = service;
+        Uri cluster = new("https://test.kusto.windows.net");
+
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            await Assert.ThrowsAsync<MsalClientException>(() => provider.GetAccessTokenAsync(cluster));
+        }
+
+        TaskCompletionSource<AuthenticationResult> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.Interactive = cancellationToken => response.Task.WaitAsync(cancellationToken);
+        Task<string> manualQuery = RunUserQueryAsync();
+        Task<Exception?> backgroundQuery = Record.ExceptionAsync(() => provider.GetAccessTokenAsync(new Uri("https://background.kusto.windows.net")));
+        Assert.Equal(4, client.InteractiveCalls);
+        response.SetException(new MsalClientException("authentication_canceled", "Sign-in was not completed."));
+
+        await Assert.ThrowsAsync<MsalClientException>(() => manualQuery.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.IsType<MsalUiRequiredException>(await backgroundQuery.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAsync<MsalUiRequiredException>(() => provider.GetAccessTokenAsync(cluster));
+        Assert.Equal(4, client.InteractiveCalls);
+
+        async Task<string> RunUserQueryAsync()
+        {
+            using IDisposable authenticationScope = service.BeginUserInitiatedQuery();
+            return await provider.GetAccessTokenAsync(cluster);
+        }
+    }
+
+    /// <summary>
+    /// Verifies the browser retry limit does not block silent token acquisition or reset on a cached token.
+    /// </summary>
+    /// <returns>A task that completes after silent authentication and a blocked prompt.</returns>
+    [Fact]
+    public async Task SilentTokenRemainsAvailableWhileBackgroundPromptsPaused()
+    {
+        TestAuthenticationClient client = new()
+        {
+            HasAccount = false,
+            Interactive = _ => throw new MsalClientException("authentication_canceled", "Sign-in was not completed."),
+        };
+        using KustoQueryService service = new(new HttpClient(new MetadataHandler()), _ => client);
+        IKustoAccessTokenProvider provider = service;
+        Uri cluster = new("https://test.kusto.windows.net");
+
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            await Assert.ThrowsAsync<MsalClientException>(() => provider.GetAccessTokenAsync(cluster));
+        }
+
+        client.HasAccount = true;
+        Assert.Equal("test-token", await provider.GetAccessTokenAsync(cluster));
+        client.Silent = _ => throw new MsalUiRequiredException("interaction_required", "Consent required");
+        await Assert.ThrowsAsync<MsalUiRequiredException>(() => provider.GetAccessTokenAsync(cluster));
+        Assert.Equal(3, client.InteractiveCalls);
+    }
+
+    /// <summary>
+    /// Verifies concurrent requests across clusters share the browser retry limit.
+    /// </summary>
+    /// <returns>A task that completes after all queued authentication requests fail.</returns>
+    [Fact]
+    public async Task ConcurrentClustersCannotExceedBackgroundPromptLimit()
+    {
+        TaskCompletionSource<AuthenticationResult> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestAuthenticationClient client = new()
+        {
+            HasAccount = false,
+            Interactive = cancellationToken => response.Task.WaitAsync(cancellationToken),
+        };
+        using KustoQueryService service = new(new HttpClient(new MetadataHandler()), _ => client);
+        IKustoAccessTokenProvider provider = service;
+        Task<Exception?>[] requests = Enumerable.Range(0, 20)
+            .Select(attempt => Record.ExceptionAsync(() => provider.GetAccessTokenAsync(new Uri($"https://attempt{attempt}.kusto.windows.net"))))
+            .ToArray();
+
+        Assert.Equal(1, client.InteractiveCalls);
+        response.SetException(new MsalClientException("authentication_canceled", "Sign-in was not completed."));
+        Exception?[] failures = await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(3, failures.Count(exception => exception is MsalClientException));
+        Assert.Equal(17, failures.Count(exception => exception is MsalUiRequiredException));
+        Assert.Equal(3, client.InteractiveCalls);
+    }
+
+    /// <summary>
     /// Verifies unexpected silent failures propagate and release the acquisition gate.
     /// </summary>
     /// <returns>A task that completes after recovery.</returns>

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Language;
 using OpenKustoExplorer.Domain.Schema;
@@ -11,6 +12,69 @@ namespace OpenKustoExplorer.Infrastructure.Tests.Language;
 /// </summary>
 public sealed class KustoLanguageServiceTests
 {
+    /// <summary>Verifies Localhost validation uses runtime topology and local operator rules without execution.</summary>
+    /// <param name="query">The local or mixed query to validate.</param>
+    /// <param name="expectedError">An expected diagnostic fragment, or null for a supported form.</param>
+    [Theory]
+    [InlineData("Cases | take 5", null)]
+    [InlineData("cluster('localhost').database('Scratch').Cases | take 5", null)]
+    [InlineData("cluster('localhost').database('Other').Cases | take 5", "Cross-database Localhost federation")]
+    [InlineData("let Remote = cluster('not a valid host').database('Telemetry').RawLogs; Remote", "Invalid URI")]
+    [InlineData("cluster('https://remote.kusto.windows.net').database('Telemetry').RawLogs | take 5", "Remote ADX references must be isolated in let expressions")]
+    [InlineData("Cases | project Parts=split(IPAddress, '.')", "split()")]
+    [InlineData("Cases | make-series Counts=count() on Timestamp step 1h", "make-series")]
+    [InlineData("Cases | where Note == 'split() and make-series are only text here'", null)]
+    [InlineData("let Remote = cluster('https://remote.kusto.windows.net').database('Telemetry').RawLogs | project Parts=split(IPAddress, '.'); Remote", null)]
+    [InlineData("let Remote = cluster('https://remote.kusto.windows.net').database('Telemetry').RawLogs | make-series Counts=count() on Timestamp step 1h; Remote", null)]
+    [InlineData("let Remote = cluster('https://remote.kusto.windows.net').database('Telemetry').RawLogs; Remote | project Parts=split(IPAddress, '.')", "split()")]
+    public void GetLocalQueryValidationErrorChecksOnlyLocalOperations(string query, string? expectedError)
+    {
+        KustoLanguageService service = new();
+
+        string? error = service.GetLocalQueryValidationError(query, "Scratch");
+
+        if (expectedError is null)
+        {
+            Assert.Null(error);
+        }
+        else
+        {
+            Assert.Contains(expectedError, error, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>Verifies metadata discovery includes distinct explicit targets but never literal query text.</summary>
+    [Fact]
+    public void GetReferencedDataSourcesFindsOnlyQualifiedTables()
+    {
+        const string Query = """
+            let IPs = cluster('localhost').database('Scratch').Cases;
+            let Remote = cluster('https://remote.kusto.windows.net').database('Telemetry').RawLogs;
+            let Other = cluster('https://remote.kusto.windows.net').database('Telemetry').OtherLogs;
+            Remote | where IPAddress in (IPs) | extend Note="cluster('private.kusto.windows.net').database('Private').Secret"
+            """;
+        KustoLanguageService service = new();
+
+        IReadOnlyList<KustoDataSourceTarget> targets = service.GetReferencedDataSources(Query);
+
+        Assert.Equal(2, targets.Count);
+        Assert.Contains(KustoDataSourceTarget.CreateLocalhost("Scratch"), targets);
+        Assert.Contains(KustoDataSourceTarget.CreateAdx(new Uri("https://remote.kusto.windows.net"), "Telemetry"), targets);
+    }
+
+    /// <summary>Verifies incomplete or invalid qualified references do not break context sharing.</summary>
+    /// <param name="query">An unfinished query in an editable tab.</param>
+    [Theory]
+    [InlineData("cluster('")]
+    [InlineData("cluster('https://remote.kusto.windows.net').database('")]
+    [InlineData("cluster('not a valid host').database('Telemetry').RawLogs")]
+    public void GetReferencedDataSourcesToleratesIncompleteReferences(string query)
+    {
+        KustoLanguageService service = new();
+
+        Assert.Empty(service.GetReferencedDataSources(query));
+    }
+
     /// <summary>
     /// Verifies core query operators receive concise catalog help when SDK quick info is empty.
     /// </summary>
@@ -311,6 +375,84 @@ public sealed class KustoLanguageServiceTests
     }
 
     /// <summary>
+    /// Verifies that qualified table references retain schema-aware column completion.
+    /// </summary>
+    /// <param name="source">The qualified source expression.</param>
+    [Theory]
+    [InlineData("cluster('https://telemetry.westeurope.kusto.windows.net').database('Honeypot').RawLogs")]
+    [InlineData("cluster('telemetry.westeurope.kusto.windows.net').database('Honeypot').RawLogs")]
+    [InlineData("database('Honeypot').RawLogs")]
+    public void AnalyzeQualifiedTableReferenceIncludesItsColumns(string source)
+    {
+        KustoDatabaseSchema schema = new(
+            "telemetry.westeurope.kusto.windows.net",
+            "Honeypot",
+            [new KustoTableSchema("RawLogs", [new("Protocol", KustoScalarType.Text), new("FirstConnection", KustoScalarType.DateTime)])]);
+        string query = source + "\n| where ";
+        KustoLanguageService languageService = new();
+
+        KustoLanguageAnalysis analysis = languageService.Analyze(query, query.Length, schema);
+
+        Assert.Contains(analysis.Completions, completion => completion.DisplayText == "Protocol");
+        Assert.Contains(analysis.Completions, completion => completion.DisplayText == "FirstConnection");
+    }
+
+    /// <summary>Verifies referenced tables complete from loaded schemas without becoming the default database.</summary>
+    /// <param name="source">The qualified table prefix or pipeline input.</param>
+    /// <param name="expected">The table or column that should complete.</param>
+    [Theory]
+    [InlineData("cluster('https://telemetry.westeurope.kusto.windows.net').database('Honeypot').", "RawLogs")]
+    [InlineData("cluster('telemetry.westeurope.kusto.windows.net').database('Honeypot').RawLogs | where ", "Protocol")]
+    [InlineData("cluster('https://telemetry.westeurope.kusto.windows.net').database('Honeypot').RawLogs | project ", "FirstConnection")]
+    public void AnalyzeQualifiedReferencesUsesLoadedDatabases(string source, string expected)
+    {
+        KustoLanguageService languageService = new();
+        KustoDatabaseSchema active = CreateDatabaseSchema();
+        KustoDatabaseSchema referenced = CreateQualifiedDatabaseSchema();
+
+        KustoLanguageAnalysis analysis = languageService.Analyze(source, source.Length, active, [referenced], CancellationToken.None);
+
+        Assert.Contains(analysis.Completions, completion => completion.DisplayText == expected);
+        const string Unqualified = "StormEvents | where ";
+        KustoLanguageAnalysis unqualified = languageService.Analyze(Unqualified, Unqualified.Length, active, [referenced], CancellationToken.None);
+        Assert.Contains(unqualified.Completions, completion => completion.DisplayText == "State");
+        Assert.DoesNotContain(unqualified.Completions, completion => completion.DisplayText == "Protocol");
+    }
+
+    /// <summary>Verifies a database qualifier resolves another loaded database without switching the default cluster.</summary>
+    [Fact]
+    public void AnalyzeQualifiedDatabaseUsesAnotherLoadedDatabaseOnTheActiveCluster()
+    {
+        const string Query = "database('Honeypot').RawLogs | where ";
+        KustoDatabaseSchema active = new("telemetry.westeurope.kusto.windows.net", "Current", CreateDatabaseSchema().Tables);
+        KustoLanguageService languageService = new();
+
+        KustoLanguageAnalysis analysis = languageService.Analyze(Query, Query.Length, active, [CreateQualifiedDatabaseSchema()], CancellationToken.None);
+
+        Assert.Contains(analysis.Completions, completion => completion.DisplayText == "Protocol");
+        Assert.DoesNotContain(analysis.Completions, completion => completion.DisplayText == "State");
+    }
+
+    /// <summary>Verifies referenced schema changes invalidate incremental analysis and removed scope is not retained.</summary>
+    [Fact]
+    public void AnalyzeInvalidatesCacheWhenReferencedSchemasChange()
+    {
+        const string Query = "cluster('https://telemetry.westeurope.kusto.windows.net').database('Honeypot').RawLogs | where ";
+        KustoLanguageService languageService = new();
+        KustoDatabaseSchema active = CreateDatabaseSchema();
+        KustoLanguageAnalysis original = languageService.Analyze(Query, Query.Length, active, [CreateQualifiedDatabaseSchema()], CancellationToken.None);
+        Assert.Contains(original.Completions, completion => completion.DisplayText == "Protocol");
+        KustoDatabaseSchema updated = new("telemetry.westeurope.kusto.windows.net", "Honeypot", [new KustoTableSchema("RawLogs", [new("NewColumn", KustoScalarType.Text)])]);
+
+        KustoLanguageAnalysis refreshed = languageService.Analyze(Query, Query.Length, active, [updated], CancellationToken.None);
+
+        Assert.Contains(refreshed.Completions, completion => completion.DisplayText == "NewColumn");
+        Assert.DoesNotContain(refreshed.Completions, completion => completion.DisplayText == "Protocol");
+        KustoLanguageAnalysis removed = languageService.Analyze(Query, Query.Length, active);
+        Assert.DoesNotContain(removed.Completions, completion => completion.DisplayText == "NewColumn");
+    }
+
+    /// <summary>
     /// Verifies that common pipeline continuations lead the completion list.
     /// </summary>
     [Fact]
@@ -549,6 +691,118 @@ public sealed class KustoLanguageServiceTests
 
         Assert.Equal(["start", "end", "region"], parameters.Select(parameter => parameter.Name));
         Assert.Equal(["datetime", "datetime", "string"], parameters.Select(parameter => parameter.TypeName));
+    }
+
+    /// <summary>
+    /// Verifies rewritten shard parameters obey Kusto identifier rules and bind against the result schema.
+    /// </summary>
+    /// <param name="query">The original query with a relative time bound.</param>
+    [Theory]
+    [InlineData("RawLogs\n| where FirstConnection >= ago(3d)\n| summarize by Protocol")]
+    [InlineData("RawLogs | where FirstConnection between (ago(3d) .. now()) | count")]
+    public void TimeShardRewriteUsesNonReservedSemanticallyValidIdentifiers(string query)
+    {
+        KustoLanguageService languageService = new();
+        KustoTimeShardRewrite rewrite = Assert.IsType<KustoTimeShardRewrite>(languageService.TryCreateTimeShardRewrite(query));
+
+        Assert.False(rewrite.StartParameterName.StartsWith("__", StringComparison.Ordinal));
+        Assert.False(rewrite.EndParameterName.StartsWith("__", StringComparison.Ordinal));
+        Assert.False(rewrite.StartParameterName.EndsWith("__", StringComparison.Ordinal));
+        Assert.False(rewrite.EndParameterName.EndsWith("__", StringComparison.Ordinal));
+        KustoDatabaseSchema schema = new(
+            "cluster.kusto.windows.net",
+            "Telemetry",
+            [new KustoTableSchema("RawLogs", [new("FirstConnection", KustoScalarType.DateTime), new("Protocol", KustoScalarType.Text)])]);
+        KustoLanguageAnalysis analysis = languageService.AnalyzeDocument(rewrite.QueryText, 0, schema);
+
+        Assert.DoesNotContain(analysis.Diagnostics, diagnostic => string.Equals(diagnostic.Severity.ToString(), "Error", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(
+            [rewrite.StartParameterName, rewrite.EndParameterName],
+            languageService.GetDeclaredQueryParameters(rewrite.QueryText).Select(parameter => parameter.Name));
+    }
+
+    /// <summary>
+    /// Verifies a lower-bound ago predicate becomes a typed half-open time range.
+    /// </summary>
+    [Fact]
+    public void TryCreateTimeShardRewriteConvertsAgoLowerBound()
+    {
+        const string Query = "RawLogs | where FirstConnection >= ago(3d) | where Protocol == \"HTTP\"";
+        KustoLanguageService languageService = new();
+
+        KustoTimeShardRewrite? rewrite = languageService.TryCreateTimeShardRewrite(Query);
+
+        Assert.NotNull(rewrite);
+        Assert.Equal(TimeSpan.FromDays(3), rewrite.Lookback);
+        Assert.Equal("FirstConnection", rewrite.TimestampExpression);
+        Assert.StartsWith(
+            "declare query_parameters(oke_shard_start:datetime, oke_shard_end:datetime);",
+            rewrite.QueryText,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "FirstConnection >= oke_shard_start and FirstConnection < oke_shard_end",
+            rewrite.QueryText,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("ago(3d)", rewrite.QueryText, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Verifies an inclusive between predicate becomes the same duplicate-free half-open shard range.
+    /// </summary>
+    [Fact]
+    public void TryCreateTimeShardRewriteConvertsBetweenRange()
+    {
+        const string Query = "RawLogs | where FirstConnection between (ago(3d) .. now()) | count";
+        KustoLanguageService languageService = new();
+
+        KustoTimeShardRewrite? rewrite = languageService.TryCreateTimeShardRewrite(Query);
+
+        Assert.NotNull(rewrite);
+        Assert.Equal(TimeSpan.FromDays(3), rewrite.Lookback);
+        Assert.Contains(
+            "FirstConnection >= oke_shard_start and FirstConnection < oke_shard_end",
+            rewrite.QueryText,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(" between ", rewrite.QueryText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Verifies generated shard names do not collide with existing user variables.
+    /// </summary>
+    [Fact]
+    public void TimeShardRewriteAvoidsExistingSafeParameterNames()
+    {
+        const string Query = """
+            let oke_shard_start = 1;
+            let oke_shard_start_1 = 2;
+            let oke_shard_end = 3;
+            RawLogs | where FirstConnection >= ago(3d) | summarize by Protocol
+            """;
+        KustoLanguageService languageService = new();
+
+        KustoTimeShardRewrite rewrite = Assert.IsType<KustoTimeShardRewrite>(languageService.TryCreateTimeShardRewrite(Query));
+
+        Assert.Equal("oke_shard_start_2", rewrite.StartParameterName);
+        Assert.Equal("oke_shard_end_1", rewrite.EndParameterName);
+        Assert.Contains("let oke_shard_start = 1;", rewrite.QueryText, StringComparison.Ordinal);
+        Assert.Contains("FirstConnection >= oke_shard_start_2 and FirstConnection < oke_shard_end_1", rewrite.QueryText, StringComparison.Ordinal);
+        Assert.Equal(
+            [rewrite.StartParameterName, rewrite.EndParameterName],
+            languageService.GetDeclaredQueryParameters(rewrite.QueryText).Select(parameter => parameter.Name));
+    }
+
+    /// <summary>
+    /// Verifies multiple relative-time candidates are not rewritten without user disambiguation.
+    /// </summary>
+    [Fact]
+    public void TryCreateTimeShardRewriteRejectsAmbiguousTimePredicates()
+    {
+        const string Query = "RawLogs | where FirstConnection >= ago(3d) | where LastConnection >= ago(1d)";
+        KustoLanguageService languageService = new();
+
+        KustoTimeShardRewrite? rewrite = languageService.TryCreateTimeShardRewrite(Query);
+
+        Assert.Null(rewrite);
     }
 
     /// <summary>
@@ -852,6 +1106,11 @@ public sealed class KustoLanguageServiceTests
             .DefaultIfEmpty(-1)
             .First();
     }
+
+    private static KustoDatabaseSchema CreateQualifiedDatabaseSchema() => new(
+        "telemetry.westeurope.kusto.windows.net",
+        "Honeypot",
+        [new KustoTableSchema("RawLogs", [new("Protocol", KustoScalarType.Text), new("FirstConnection", KustoScalarType.DateTime)])]);
 
     private static KustoDatabaseSchema CreateDatabaseSchema()
     {

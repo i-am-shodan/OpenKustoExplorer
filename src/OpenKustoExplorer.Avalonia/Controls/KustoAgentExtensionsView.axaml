@@ -1,0 +1,73 @@
+<UserControl
+    x:Class="OpenKustoExplorer.Desktop.Controls.KustoAgentExtensionsView"
+    x:CompileBindings="True"
+    x:DataType="presentation:KustoAgentExtensionsViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:presentation="clr-namespace:OpenKustoExplorer.Presentation.Workbench;assembly=OpenKustoExplorer.Presentation"
+    Loaded="OnLoaded">
+  <StackPanel Spacing="7" IsVisible="{Binding IsAvailable}">
+    <TextBlock FontSize="12" Opacity="0.75" TextWrapping="Wrap" Text="Enabled, reviewed tools and skills are available automatically." />
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+      <TabStrip ItemsSource="{Binding Views}" SelectedIndex="{Binding ViewIndex}">
+        <TabStrip.ItemTemplate>
+          <DataTemplate x:DataType="x:String"><TextBlock Text="{Binding .}" FontSize="12" /></DataTemplate>
+        </TabStrip.ItemTemplate>
+      </TabStrip>
+      <Button Grid.Column="1" Classes="treeAction" Command="{Binding RefreshCommand}"
+          AutomationProperties.Name="Refresh agent extensions" ToolTip.Tip="Refresh owner extensions">
+        <LucideIcon Kind="RefreshCw" Size="14" />
+      </Button>
+    </Grid>
+    <ListBox MaxHeight="180" ItemsSource="{Binding VisibleItems}" SelectedItem="{Binding Selected}"
+        AutomationProperties.Name="Agent extension catalogue" Background="Transparent" BorderThickness="0">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="presentation:KustoAgentExtensionItemViewModel">
+            <StackPanel Margin="0,3" Spacing="2">
+              <TextBlock FontWeight="SemiBold" Text="{Binding Info.Name}" TextWrapping="Wrap" />
+              <TextBlock FontSize="11" Opacity="0.75" Text="{Binding Info.Id}" TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <StackPanel Spacing="7" IsVisible="{Binding HasSelection}">
+      <ToggleSwitch Content="Enabled" IsChecked="{Binding Selected.Info.IsEnabled, Mode=OneWay}" Command="{Binding ToggleEnabledCommand}"
+          AutomationProperties.Name="Enable or revoke selected agent extension" />
+      <WrapPanel Orientation="Horizontal">
+        <Button Margin="0,0,5,5" Classes="command" Command="{Binding TrustCommand}" ToolTip.Tip="Review definition and startup trust" AutomationProperties.Name="Review agent extension trust">
+          <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="Eye" Size="14" /><TextBlock Text="Review" /></StackPanel>
+        </Button>
+        <Button Margin="0,0,5,5" Classes="command" Command="{Binding InspectCommand}" ToolTip.Tip="Inspect trusted capabilities" AutomationProperties.Name="Inspect agent extension capabilities">
+          <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="Search" Size="14" /><TextBlock Text="Inspect" /></StackPanel>
+        </Button>
+        <Button Margin="0,0,5,5" Classes="command" Command="{Binding ExportCommand}" ToolTip.Tip="Export portable definition without secrets or trust" AutomationProperties.Name="Export agent extension">
+          <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="Download" Size="14" /><TextBlock Text="Export" /></StackPanel>
+        </Button>
+        <Button Margin="0,0,0,5" Classes="command" Command="{Binding RemoveCommand}" ToolTip.Tip="Remove and revoke extension" AutomationProperties.Name="Remove agent extension">
+          <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="Trash2" Size="14" /><TextBlock Text="Remove" /></StackPanel>
+        </Button>
+      </WrapPanel>
+        <Expander Header="Definition and permissions" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+          FontSize="12" Background="Transparent" BorderThickness="0" IsExpanded="False">
+        <TextBox MaxHeight="180" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding ReviewText}"
+            AutomationProperties.Name="Agent extension definition and capability review" />
+      </Expander>
+    </StackPanel>
+    <Expander Header="Add or import" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+      FontSize="12" Background="Transparent" BorderThickness="0" IsExpanded="False">
+      <StackPanel Spacing="7">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="{Binding IsSkillView}">
+          <TextBox Text="{Binding PackageName}" PlaceholderText="Skill package name" AutomationProperties.Name="Agent skill package name" />
+          <Button Grid.Column="1" Classes="treeAction" Click="OnImportSkillClick" IsEnabled="{Binding !IsBusy}"
+              AutomationProperties.Name="Import agent skill archive or file" ToolTip.Tip="Import selected ZIP or SKILL.md"><LucideIcon Kind="Upload" Size="14" /></Button>
+        </Grid>
+        <TextBox MinHeight="70" MaxHeight="180" AcceptsReturn="True" TextWrapping="Wrap" PlaceholderText="Paste a portable definition"
+            Text="{Binding DefinitionText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Portable agent extension JSON" />
+        <Button Classes="command" Command="{Binding ImportCommand}" HorizontalAlignment="Left" AutomationProperties.Name="Import disabled agent extension">
+          <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="Upload" Size="14" /><TextBlock Text="Import for review" /></StackPanel>
+        </Button>
+      </StackPanel>
+    </Expander>
+    <TextBlock Foreground="{DynamicResource DangerBrush}" Text="{Binding ErrorText}" TextWrapping="Wrap" />
+  </StackPanel>
+</UserControl>

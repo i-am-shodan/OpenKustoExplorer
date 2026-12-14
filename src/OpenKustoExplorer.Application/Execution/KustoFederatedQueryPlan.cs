@@ -11,7 +11,7 @@ public sealed class KustoFederatedQueryPlan
     /// <param name="localDatabaseName">The Localhost database used for final execution.</param>
     /// <param name="localQueryText">The KQL rewritten to internal staging tables.</param>
     /// <param name="remoteLegs">Remote-only ADX legs in statement order.</param>
-    /// <param name="membershipBindings">Tabular membership markers populated from remote results.</param>
+    /// <param name="membershipBindings">Tabular membership markers populated from remote results or local expressions.</param>
     public KustoFederatedQueryPlan(
         string localDatabaseName,
         string localQueryText,
@@ -37,6 +37,6 @@ public sealed class KustoFederatedQueryPlan
     /// <summary>Gets remote-only ADX legs in statement order.</summary>
     public IReadOnlyList<KustoFederatedRemoteLeg> RemoteLegs { get; }
 
-    /// <summary>Gets tabular membership markers populated from remote results.</summary>
+    /// <summary>Gets tabular membership markers populated from remote results or local expressions.</summary>
     public IReadOnlyList<KustoFederatedMembershipBinding> MembershipBindings { get; }
 }

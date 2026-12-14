@@ -1,5 +1,7 @@
 using System.Collections.Specialized;
+using System.Globalization;
 using AvaloniaEdit.Document;
+using OpenKustoExplorer.Application.Agents;
 using OpenKustoExplorer.Application.Assistance;
 using OpenKustoExplorer.Application.Automations;
 using OpenKustoExplorer.Application.Connections;
@@ -14,6 +16,7 @@ using OpenKustoExplorer.Desktop.Editor;
 using OpenKustoExplorer.Domain.Schema;
 using OpenKustoExplorer.Graph;
 using OpenKustoExplorer.Graph.Query;
+using OpenKustoExplorer.Kusto.Language;
 using OpenKustoExplorer.Portable.Sessions;
 using OpenKustoExplorer.Presentation.Workbench;
 
@@ -66,6 +69,110 @@ public sealed partial class MainWindowViewModelTests
         Assert.Equal("Created Query 2", viewModel.StatusText);
         Assert.False(viewModel.CanRunQuery);
         Assert.False(viewModel.RunQueryCommand.CanExecute(null));
+    }
+
+    /// <summary>Verifies completed Agent work becomes a normal query tab with analysis and retained results.</summary>
+    /// <returns>A task that completes after the investigation document is created without rerunning its query.</returns>
+    [Fact]
+    public async Task AgentCompletionCreatesInvestigationTabWithQueriesAnalysisAndResults()
+    {
+        using MainWindowViewModel viewModel = CreateViewModel(agentService: new InvestigationAgentService());
+        KustoDocumentViewModel original = Assert.Single(viewModel.Documents);
+        string originalText = original.Text;
+        viewModel.Agent.Input = "Investigate suspicious activity during the last 24 hours.";
+
+        await viewModel.Agent.SendCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, viewModel.Documents.Count);
+        Assert.Equal(originalText, original.Text);
+        Assert.StartsWith("Investigation", viewModel.SelectedDocument!.Title, StringComparison.Ordinal);
+        Assert.Contains("// Analysis and summary", viewModel.QueryText, StringComparison.Ordinal);
+        Assert.Contains("// Reviewed: three events require investigation.", viewModel.QueryText, StringComparison.Ordinal);
+        Assert.Contains("StormEvents | count", viewModel.QueryText, StringComparison.Ordinal);
+        Assert.Contains("retained rows", viewModel.QueryText, StringComparison.Ordinal);
+        Assert.Single(viewModel.ResultRows);
+        Assert.Contains("Agent investigation", viewModel.ResultSummary, StringComparison.Ordinal);
+    }
+
+    /// <summary>Verifies authoring produces an explicit query proposal rather than navigating to an investigation document.</summary>
+    /// <returns>A task that completes after opening the exact targeted draft without execution.</returns>
+    [Fact]
+    public async Task AgentQueryProposalOnlyOpensOnExplicitActionAndPreservesItsTarget()
+    {
+        StubKustoQueryService queries = new();
+        using MainWindowViewModel viewModel = CreateViewModel(queryService: queries, agentService: new QueryAgentService());
+        KustoDocumentViewModel original = Assert.Single(viewModel.Documents);
+        string originalText = original.Text;
+        viewModel.Agent.Input = "Write an event-count query.";
+
+        await viewModel.Agent.SendCommand.ExecuteAsync(null);
+
+        Assert.Same(original, Assert.Single(viewModel.Documents));
+        Assert.Equal(originalText, original.Text);
+        Assert.False(viewModel.Agent.HasPendingQuestion);
+        Assert.Equal("Completed", viewModel.Agent.StatusText);
+        KustoAgentQueryProposal proposal = Assert.Single(viewModel.Agent.Queries);
+        viewModel.NewQueryCommand.Execute(null);
+        viewModel.Agent.OpenQueryCommand.Execute(proposal);
+
+        Assert.Equal(3, viewModel.Documents.Count);
+        Assert.Equal(proposal.QueryText, viewModel.QueryText);
+        Assert.Equal(proposal.Target, viewModel.SelectedDocument!.Target);
+        Assert.Equal(originalText, original.Text);
+        Assert.Equal(0, queries.ExecuteCount);
+        Assert.False(viewModel.HasResultTable);
+    }
+
+    /// <summary>Verifies application uses the unchanged originating tab and caret block, never the currently selected unrelated tab.</summary>
+    /// <param name="append">Whether the explicit action appends instead of replacing.</param>
+    /// <param name="edited">Whether the originating text changed while the proposal was pending.</param>
+    /// <returns>A task that completes after the correct edit or explicit stale-proposal rejection.</returns>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task AgentQueryApplicationPinsItsOriginAndRejectsChangedText(bool append, bool edited)
+    {
+        using MainWindowViewModel viewModel = CreateViewModel(languageService: new OpenKustoExplorer.Kusto.Language.KustoLanguageService(), agentService: new QueryAgentService());
+        const string First = "StormEvents | take 1";
+        const string Second = "StormEvents | count";
+        viewModel.QueryText = First + "\n\n" + Second;
+        viewModel.CaretPosition = viewModel.QueryText.Length;
+        KustoDocumentViewModel original = viewModel.SelectedDocument!;
+        viewModel.Agent.Input = "Rewrite the current query.";
+        await viewModel.Agent.SendCommand.ExecuteAsync(null);
+        KustoAgentQueryProposal proposal = Assert.Single(viewModel.Agent.Queries);
+        viewModel.NewQueryCommand.Execute(null);
+        KustoDocumentViewModel unrelated = viewModel.SelectedDocument!;
+        string unrelatedText = unrelated.Text;
+        if (edited)
+        {
+            original.Text += "\n// User edit";
+        }
+
+        string beforeApply = original.Text;
+        if (append)
+        {
+            viewModel.Agent.AppendQueryCommand.Execute(proposal);
+        }
+        else
+        {
+            viewModel.Agent.ApplyQueryCommand.Execute(proposal);
+        }
+
+        Assert.Equal(unrelatedText, unrelated.Text);
+        if (edited)
+        {
+            Assert.Equal(beforeApply, original.Text);
+            Assert.Same(unrelated, viewModel.SelectedDocument);
+            Assert.Contains("closed, edited or retargeted", viewModel.Agent.ErrorText, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Same(original, viewModel.SelectedDocument);
+            Assert.Equal(append ? First + "\n\n" + Second + "\n\n" + proposal.QueryText : First + "\n\n" + proposal.QueryText, original.Text);
+        }
     }
 
     /// <summary>
@@ -227,6 +334,110 @@ public sealed partial class MainWindowViewModelTests
     }
 
     /// <summary>
+    /// Verifies a valid mixed query uses local and referenced remote schema without executing it.
+    /// </summary>
+    /// <param name="shareSchema">Whether schema and target metadata can be shared.</param>
+    /// <param name="shareTabContent">Whether query text and its referenced targets can be shared.</param>
+    /// <returns>A task that completes after a valid mixed proposal is checked without execution.</returns>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task CopilotUnderstandsLocalTablesAndValidatesFederatedQueriesWithoutExecuting(bool shareSchema, bool shareTabContent)
+    {
+        const string Query = """
+            let IPs = ShardedResults | summarize by IPAddress;
+            let RemoteLogs = cluster('https://remote.kusto.windows.net').database('Telemetry').RawLogs
+                | where FirstConnection >= ago(3d) | project IPAddress, FirstConnection;
+            RemoteLogs | where IPAddress in (IPs)
+            """;
+        Uri cluster = new("https://remote.kusto.windows.net");
+        KustoDatabaseSchema remoteSchema = new(cluster.Host, "Telemetry", [new KustoTableSchema("RawLogs", [new("IPAddress", KustoScalarType.Text), new("FirstConnection", KustoScalarType.DateTime)])]);
+        KustoDatabaseSchema unrelatedSchema = new(cluster.Host, "PrivateDatabase", [new KustoTableSchema("PrivateTable", [new("PrivateColumn", KustoScalarType.Text)])]);
+        StubKustoLocalWorkspaceService local = new()
+        {
+            InitialTables = [new KustoLocalTableInfo("ShardedResults", 12, DateTimeOffset.UtcNow, [new KustoLocalColumnInfo("IPAddress", "string")])],
+        };
+        StubKustoCopilotService provider = new() { Reply = new KustoCopilotReply("Match the local IPs against remote rows.", Query) };
+        StubKustoQueryService queries = new();
+        using MainWindowViewModel viewModel = CreateViewModel(
+            languageService: new KustoLanguageService(),
+            queryService: queries,
+            connectionStore: new StubKustoConnectionStore { Catalog = new KustoConnectionCatalog([new KustoClusterConnection(cluster, "Remote", [new KustoDatabaseConnection("Telemetry", "Telemetry", remoteSchema), new KustoDatabaseConnection("PrivateDatabase", "PrivateDatabase", unrelatedSchema)])]) },
+            copilotService: provider,
+            localWorkspaceService: local);
+        KustoDatabaseViewModel database = viewModel.Clusters.Single(item => item.IsLocalhost).Databases.Single();
+        await viewModel.SelectDatabaseCommand.ExecuteAsync(database);
+        viewModel.QueryText = Query;
+        viewModel.Copilot.ShareSchema = shareSchema;
+        viewModel.Copilot.ShareTabContent = shareTabContent;
+        viewModel.Copilot.Prompt = "Use the local shard IPs to find matching remote logs";
+
+        await viewModel.Copilot.SendCommand.ExecuteAsync(null);
+
+        Assert.Equal(Query, viewModel.Copilot.ProposedQuery);
+        Assert.Single(provider.Requests);
+        KustoCopilotContext context = Assert.IsType<KustoCopilotContext>(provider.Context);
+        Assert.Equal(shareTabContent ? Query : string.Empty, context.QueryText);
+        if (shareSchema)
+        {
+            Assert.Contains("Localhost", context.SchemaText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("ShardedResults", context.SchemaText, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Empty(context.SchemaText);
+        }
+
+        Assert.Equal(shareSchema && shareTabContent, context.SchemaText.Contains("RawLogs", StringComparison.Ordinal));
+        Assert.Equal(shareSchema && shareTabContent, context.SchemaText.Contains("remote.kusto.windows.net", StringComparison.Ordinal));
+        Assert.DoesNotContain("PrivateDatabase", context.SchemaText, StringComparison.Ordinal);
+        Assert.DoesNotContain("PrivateTable", context.SchemaText, StringComparison.Ordinal);
+        Assert.DoesNotContain("PrivateColumn", context.SchemaText, StringComparison.Ordinal);
+        Assert.Empty(context.SharedDataText);
+        Assert.Null(local.Request);
+        Assert.Equal(0, queries.ExecuteCount);
+    }
+
+    /// <summary>Verifies unsupported remote placement is repaired before the proposal is shown or executed.</summary>
+    /// <returns>A task that completes after a synthetic provider receives the actual federation diagnostic.</returns>
+    [Fact]
+    public async Task CopilotRepairsUnsupportedLocalFederationSyntaxBeforePresentingIt()
+    {
+        const string Invalid = "let IPs = ShardedResults | summarize by IPAddress; cluster('https://remote.kusto.windows.net').database('Telemetry').RawLogs | where IPAddress in (IPs)";
+        const string Valid = "let IPs = ShardedResults | summarize by IPAddress; let RemoteLogs = cluster('https://remote.kusto.windows.net').database('Telemetry').RawLogs | project IPAddress; RemoteLogs | where IPAddress in (IPs)";
+        Uri cluster = new("https://remote.kusto.windows.net");
+        KustoDatabaseSchema remoteSchema = new(cluster.Host, "Telemetry", [new KustoTableSchema("RawLogs", [new("IPAddress", KustoScalarType.Text)])]);
+        StubKustoLocalWorkspaceService local = new()
+        {
+            InitialTables = [new KustoLocalTableInfo("ShardedResults", 12, DateTimeOffset.UtcNow, [new KustoLocalColumnInfo("IPAddress", "string")])],
+        };
+        StubKustoCopilotService provider = new()
+        {
+            Replies = new Queue<KustoCopilotReply>([new("A query.", Invalid), new("Corrected remote-only let.", Valid)]),
+        };
+        StubKustoQueryService queries = new();
+        using MainWindowViewModel viewModel = CreateViewModel(
+            languageService: new KustoLanguageService(),
+            queryService: queries,
+            connectionStore: new StubKustoConnectionStore { Catalog = new KustoConnectionCatalog([new KustoClusterConnection(cluster, "Remote", [new KustoDatabaseConnection("Telemetry", "Telemetry", remoteSchema)])]) },
+            copilotService: provider,
+            localWorkspaceService: local);
+        await viewModel.SelectDatabaseCommand.ExecuteAsync(viewModel.Clusters.Single(item => item.IsLocalhost).Databases.Single());
+        viewModel.QueryText = Invalid;
+        viewModel.Copilot.Prompt = "Fix this Localhost query";
+
+        await viewModel.Copilot.SendCommand.ExecuteAsync(null);
+
+        Assert.Equal(Valid, viewModel.Copilot.ProposedQuery);
+        Assert.Equal(2, provider.Requests.Count);
+        Assert.Contains("Remote ADX references must be isolated in let expressions", provider.Requests[1], StringComparison.Ordinal);
+        Assert.Equal(0, queries.ExecuteCount);
+        Assert.Null(local.Request);
+    }
+
+    /// <summary>
     /// Verifies invalid Copilot KQL is repaired privately with compiler diagnostics before display.
     /// </summary>
     /// <returns>A task that completes after the repaired proposal is visible.</returns>
@@ -312,7 +523,43 @@ public sealed partial class MainWindowViewModelTests
             viewModel.Copilot.Messages,
             message => message.Content.Contains(InvalidQuery, StringComparison.Ordinal));
         Assert.Contains("could not produce valid KQL", viewModel.Copilot.Messages[^1].Content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Unknown column MissingColumn", viewModel.Copilot.Messages[^1].Content, StringComparison.Ordinal);
+        Assert.Contains("No query was run", viewModel.Copilot.Messages[^1].Content, StringComparison.Ordinal);
         Assert.Null(queryService.Request);
+    }
+
+    /// <summary>Verifies a useful schema clarification after a failed draft is not discarded.</summary>
+    /// <returns>A task that completes after the provider asks for missing metadata without execution.</returns>
+    [Fact]
+    public async Task CopilotPreservesClarificationAfterInvalidProposal()
+    {
+        const string Clarification = "Which database contains the table, and can you share its schema?";
+        StubKustoLanguageService languageService = new()
+        {
+            AnalysisFactory = _ => new KustoLanguageAnalysis(
+                [],
+                [],
+                [new KustoDiagnostic("KS142", "Error", "Unknown table MissingTable", 0, 12)],
+                0,
+                0),
+        };
+        StubKustoCopilotService provider = new()
+        {
+            Replies = new Queue<KustoCopilotReply>([new("A query.", "MissingTable | take 5"), new(Clarification, null)]),
+        };
+        StubKustoQueryService queries = new();
+        using MainWindowViewModel viewModel = CreateViewModel(
+            languageService: languageService,
+            queryService: queries,
+            copilotService: provider);
+        viewModel.Copilot.Prompt = "Find those rows";
+
+        await viewModel.Copilot.SendCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, provider.Requests.Count);
+        Assert.Empty(viewModel.Copilot.ProposedQuery);
+        Assert.Equal(Clarification, viewModel.Copilot.Messages[^1].Content);
+        Assert.Equal(0, queries.ExecuteCount);
     }
 
     /// <summary>
@@ -1289,6 +1536,154 @@ public sealed partial class MainWindowViewModelTests
     }
 
     /// <summary>
+    /// Verifies shard command availability refreshes after target and query-text changes.
+    /// </summary>
+    /// <returns>A task that completes after both eligibility transitions.</returns>
+    [Fact]
+    public async Task ShardCommandsRefreshWhenTargetAndQueryBecomeAvailable()
+    {
+        const string Query = "declare query_parameters(region:string); StormEvents | where State == region";
+        KustoClusterConnection connection = CreateConnection(
+            "https://adx.contoso.com",
+            "Contoso",
+            folderName: null);
+        Guid documentId = Guid.NewGuid();
+        StubKustoDocumentStore documentStore = new()
+        {
+            Workspace = new KustoDocumentWorkspace(
+                [new KustoDocument(documentId, "Shard query", Query, Query.Length, target: null)],
+                documentId),
+        };
+        using MainWindowViewModel viewModel = CreateViewModel(
+            connectionStore: new StubKustoConnectionStore
+            {
+                Catalog = new KustoConnectionCatalog([connection]),
+            },
+            documentStore: documentStore,
+            shardedQueryService: new StubKustoShardedQueryService());
+        int shardRefreshes = 0;
+        int shardAndImportRefreshes = 0;
+        viewModel.OpenShardQueryCommand.CanExecuteChanged += (_, _) => shardRefreshes++;
+        viewModel.OpenShardAndImportQueryCommand.CanExecuteChanged += (_, _) => shardAndImportRefreshes++;
+
+        Assert.False(viewModel.OpenShardQueryCommand.CanExecute(null));
+        Assert.False(viewModel.OpenShardAndImportQueryCommand.CanExecute(null));
+        await viewModel.SelectDatabaseCommand.ExecuteAsync(
+            Assert.Single(Assert.Single(viewModel.Clusters).Databases));
+
+        Assert.True(shardRefreshes > 0);
+        Assert.True(shardAndImportRefreshes > 0);
+        Assert.True(viewModel.OpenShardQueryCommand.CanExecute(null));
+        Assert.True(viewModel.OpenShardAndImportQueryCommand.CanExecute(null));
+
+        viewModel.NewQueryCommand.Execute(null);
+        shardRefreshes = 0;
+        shardAndImportRefreshes = 0;
+        Assert.False(viewModel.OpenShardQueryCommand.CanExecute(null));
+        Assert.False(viewModel.OpenShardAndImportQueryCommand.CanExecute(null));
+
+        viewModel.QueryText = Query;
+
+        Assert.True(shardRefreshes > 0);
+        Assert.True(shardAndImportRefreshes > 0);
+        Assert.True(viewModel.OpenShardQueryCommand.CanExecute(null));
+        Assert.True(viewModel.OpenShardAndImportQueryCommand.CanExecute(null));
+    }
+
+    /// <summary>
+    /// Verifies an unparameterized relative-time query can be reviewed and converted to typed shards.
+    /// </summary>
+    /// <param name="persistToLocalhost">Whether the shard-and-import action was selected.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OpenShardQueryOffersAutomaticTimeParameterRewrite(bool persistToLocalhost)
+    {
+        using MainWindowViewModel viewModel = CreateViewModel(
+            languageService: new KustoLanguageService(),
+            shardedQueryService: new StubKustoShardedQueryService());
+        viewModel.QueryText = """
+            RawLogs
+            | where FirstConnection >= ago(3d)
+            | summarize by Protocol
+            """;
+
+        if (persistToLocalhost)
+        {
+            viewModel.OpenShardAndImportQueryCommand.Execute(null);
+        }
+        else
+        {
+            viewModel.OpenShardQueryCommand.Execute(null);
+        }
+
+        Assert.True(viewModel.IsShardQueryOpen);
+        Assert.True(viewModel.HasPendingShardQueryRewrite);
+        Assert.False(viewModel.HasShardQueryConfiguration);
+        Assert.False(viewModel.HasShardQueryError);
+        Assert.Equal(persistToLocalhost, viewModel.ShardConfiguration.PersistToLocalhost);
+        Assert.False(viewModel.RunShardedQueryCommand.CanExecute(null));
+
+        viewModel.ApplyShardQueryRewriteCommand.Execute(null);
+
+        Assert.False(viewModel.HasPendingShardQueryRewrite);
+        Assert.True(viewModel.HasShardQueryConfiguration);
+        Assert.True(viewModel.ShardConfiguration.UseTimeDimension);
+        Assert.Empty(viewModel.ShardConfiguration.ValueDimensions);
+        Assert.Contains("declare query_parameters", viewModel.QueryText, StringComparison.Ordinal);
+        Assert.Contains(
+            "FirstConnection >= oke_shard_start and FirstConnection < oke_shard_end",
+            viewModel.QueryText,
+            StringComparison.Ordinal);
+        Assert.Equal(persistToLocalhost, viewModel.ShardConfiguration.PersistToLocalhost);
+        DateTimeOffset start = DateTimeOffset.Parse(
+            viewModel.ShardConfiguration.StartUtcText,
+            CultureInfo.InvariantCulture);
+        DateTimeOffset end = DateTimeOffset.Parse(
+            viewModel.ShardConfiguration.EndUtcText,
+            CultureInfo.InvariantCulture);
+        Assert.Equal(TimeSpan.FromDays(3), end - start);
+        Assert.True(viewModel.RunShardedQueryCommand.CanExecute(null));
+
+        viewModel.ShardConfiguration.StartUtcText = "2026-10-20T00:00:00Z";
+        viewModel.ShardConfiguration.EndUtcText = "2026-10-20T06:00:00Z";
+        viewModel.ShardConfiguration.IntervalHours = 2;
+        KustoShardedQueryRequest request = viewModel.ShardConfiguration.CreateRequest(new KustoQueryRequest(
+            viewModel.SelectedDocument!.ClusterUri!,
+            viewModel.SelectedDocument.DatabaseName!,
+            viewModel.QueryText));
+
+        Assert.Equal(3, request.ShardCount);
+        Assert.NotNull(request.TimeDimension);
+        Assert.Equal(TimeSpan.FromHours(2), request.TimeDimension.Interval);
+        Assert.Equal(new DateTimeOffset(2026, 10, 20, 0, 0, 0, TimeSpan.Zero), request.TimeDimension.StartUtc);
+        Assert.Equal(new DateTimeOffset(2026, 10, 20, 6, 0, 0, TimeSpan.Zero), request.TimeDimension.EndUtc);
+    }
+
+    /// <summary>
+    /// Verifies an ordinary query without a safe relative-time predicate remains unchanged.
+    /// </summary>
+    [Fact]
+    public void OpenShardQueryExplainsWhenAutomaticRewriteIsUnavailable()
+    {
+        const string Query = "RawLogs | where Protocol == \"HTTP\"";
+        using MainWindowViewModel viewModel = CreateViewModel(
+            languageService: new KustoLanguageService(),
+            shardedQueryService: new StubKustoShardedQueryService());
+        viewModel.QueryText = Query;
+
+        viewModel.OpenShardQueryCommand.Execute(null);
+
+        Assert.True(viewModel.IsShardQueryOpen);
+        Assert.False(viewModel.HasPendingShardQueryRewrite);
+        Assert.False(viewModel.HasShardQueryConfiguration);
+        Assert.True(viewModel.HasShardQueryError);
+        Assert.Contains("relative-time", viewModel.ShardQueryErrorText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(Query, viewModel.QueryText);
+        Assert.False(viewModel.RunShardedQueryCommand.CanExecute(null));
+    }
+
+    /// <summary>
     /// Verifies declared typed parameters populate sharding configuration and the combined result is rendered.
     /// </summary>
     /// <returns>A task that completes after the configured shards execute.</returns>
@@ -1341,6 +1736,59 @@ public sealed partial class MainWindowViewModelTests
         KustoRecordedExecution execution = Assert.Single(
             Assert.IsType<KustoRecordedSession>(await recordedSessionStore.GetSessionAsync(summary.Id)).Executions);
         Assert.Equal(2, Assert.Single(execution.Result!.Tables).Rows.Count);
+    }
+
+    /// <summary>
+    /// Verifies replacing a Localhost table keeps the complete combined shard result in the results view.
+    /// </summary>
+    /// <returns>A task that completes after the shards execute and Localhost is refreshed.</returns>
+    [Fact]
+    public async Task RunShardedQueryWithRealLocalhostReplacementShowsCombinedRows()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "OKE-ShardImport-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            OpenKustoExplorer.Local.FileKustoLocalDatabaseStore store = new(root);
+            using OpenKustoExplorer.Local.KustoLocoLocalQueryService localQuery = new(store);
+            OpenKustoExplorer.Local.KustoLocalWorkspaceService workspace = new(store, localQuery, new OpenKustoExplorer.Local.KustoLocoLocalDataImporter());
+            StubKustoQueryService remote = new()
+            {
+                Result = new KustoQueryResult(
+                    [new KustoResultTable(
+                        "PrimaryResult",
+                        [new KustoResultColumn("Protocol", "string"), new KustoResultColumn("Count", "long")],
+                        [.. Enumerable.Range(0, 40).Select(index => new KustoResultRow([$"P{index}", index.ToString(CultureInfo.InvariantCulture)]))])],
+                    TimeSpan.FromMilliseconds(3)),
+            };
+            using MainWindowViewModel viewModel = CreateViewModel(
+                connectionStore: new StubKustoConnectionStore
+                {
+                    Catalog = new KustoConnectionCatalog([CreateConnection("https://adx.contoso.com", "Contoso", folderName: null)]),
+                },
+                languageService: new KustoLanguageService(),
+                queryService: remote,
+                shardedQueryService: new OpenKustoExplorer.Local.KustoShardedQueryService(remote, workspace),
+                localWorkspaceService: workspace);
+            await viewModel.SelectDatabaseCommand.ExecuteAsync(
+                Assert.Single(viewModel.Clusters.Single(cluster => cluster.IsRemote).Databases));
+            viewModel.QueryText = "RawLogs\n| where FirstConnection >= ago(3d)\n| summarize Count = count() by Protocol";
+
+            viewModel.OpenShardAndImportQueryCommand.Execute(null);
+            viewModel.ApplyShardQueryRewriteCommand.Execute(null);
+            viewModel.ShardConfiguration.IntervalHours = 24;
+            await viewModel.RunShardedQueryCommand.ExecuteAsync(null);
+
+            Assert.Equal(string.Empty, viewModel.ShardQueryErrorText);
+            Assert.Equal(120, viewModel.ResultViewRowCount);
+            Assert.Equal(50, viewModel.ResultRows.Count);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
     }
 
     /// <summary>
@@ -2640,9 +3088,12 @@ public sealed partial class MainWindowViewModelTests
     /// <summary>
     /// Verifies a query failure can be sent to the active tab's validated Copilot repair workflow.
     /// </summary>
+    /// <param name="includeLocalhost">Whether the Explorer also contains the virtual Localhost cluster.</param>
     /// <returns>A task that completes after Copilot proposes a repair without rerunning KQL.</returns>
-    [Fact]
-    public async Task QueryFailureCanBeFixedWithCopilot()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueryFailureCanBeFixedWithCopilot(bool includeLocalhost)
     {
         const string Query = "StormEvents | project MissingColumn";
         const string FixedQuery = "StormEvents | project State";
@@ -2657,7 +3108,12 @@ public sealed partial class MainWindowViewModelTests
         };
         MainWindowViewModel viewModel = CreateViewModel(
             queryService: queryService,
-            copilotService: copilotService);
+            copilotService: copilotService,
+            localWorkspaceService: includeLocalhost ? new StubKustoLocalWorkspaceService() : null);
+        KustoDatabaseViewModel remoteDatabase = viewModel.Clusters.First(cluster => cluster.IsRemote).Databases[0];
+        await viewModel.SelectDatabaseCommand.ExecuteAsync(remoteDatabase);
+        Assert.Equal(KustoDataSourceKind.Adx, viewModel.SelectedDocument?.Target?.Kind);
+        Assert.Equal(includeLocalhost, viewModel.Clusters.Any(cluster => cluster.IsLocalhost));
         viewModel.QueryText = Query;
         viewModel.CaretPosition = Query.Length;
         Assert.False(viewModel.FixQueryWithCopilotCommand.CanExecute(null));
@@ -3092,16 +3548,21 @@ public sealed partial class MainWindowViewModelTests
     /// <summary>
     /// Verifies that moving the final cluster out of a folder removes the folder and persists root placement.
     /// </summary>
-    [Fact]
-    public void OrganizeClusterMovesClusterToRootAndPersistsCatalog()
+    /// <param name="includeLocalhost">Whether Explorer also contains the virtual Localhost cluster.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OrganizeClusterMovesClusterToRootAndPersistsCatalog(bool includeLocalhost)
     {
         StubKustoConnectionStore store = new()
         {
             Catalog = new KustoConnectionCatalog(
                 [CreateConnection("https://adx.contoso.com", "Contoso ADX", "Production")]),
         };
-        MainWindowViewModel viewModel = CreateViewModel(connectionStore: store);
-        KustoClusterViewModel cluster = Assert.Single(viewModel.Clusters);
+        using MainWindowViewModel viewModel = CreateViewModel(
+            connectionStore: store,
+            localWorkspaceService: includeLocalhost ? new StubKustoLocalWorkspaceService() : null);
+        KustoClusterViewModel cluster = Assert.Single(viewModel.Clusters, item => item.IsRemote);
 
         cluster.OrganizeCommand.Execute(null);
         Assert.False(viewModel.IsEditingClusterConnection);
@@ -3110,9 +3571,13 @@ public sealed partial class MainWindowViewModelTests
         viewModel.OrganizeFolderName = "  ";
         viewModel.SaveClusterFolderCommand.Execute(null);
 
+        Assert.Empty(viewModel.OrganizeClusterErrorText);
         Assert.Empty(viewModel.Folders);
         Assert.Null(cluster.FolderName);
-        Assert.Same(cluster, Assert.Single(viewModel.VisibleExplorerItems));
+        Assert.Same(cluster, Assert.Single(
+            viewModel.VisibleExplorerItems.OfType<KustoClusterViewModel>(),
+            item => item.IsRemote));
+        Assert.Equal(includeLocalhost, viewModel.Clusters.Any(item => item.IsLocalhost));
         Assert.False(viewModel.IsOrganizeClusterOpen);
         Assert.NotNull(store.SavedCatalog);
         Assert.Null(Assert.Single(store.SavedCatalog.Clusters).FolderName);
@@ -3121,9 +3586,12 @@ public sealed partial class MainWindowViewModelTests
     /// <summary>
     /// Verifies editing a cluster URL migrates live references while retaining historical run provenance.
     /// </summary>
+    /// <param name="includeLocalhost">Whether Explorer also contains the virtual Localhost cluster.</param>
     /// <returns>A task that completes after document autosave.</returns>
-    [Fact]
-    public async Task EditingClusterUrlMigratesPersistedReferences()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EditingClusterUrlMigratesPersistedReferences(bool includeLocalhost)
     {
         Uri oldClusterUri = new("https://old-adx.contoso.com");
         Uri newClusterUri = new("https://new-adx.contoso.com");
@@ -3200,12 +3668,13 @@ public sealed partial class MainWindowViewModelTests
                     [historicalRun]),
             ]),
         };
-        MainWindowViewModel viewModel = CreateViewModel(
+        using MainWindowViewModel viewModel = CreateViewModel(
             connectionStore: connectionStore,
             documentStore: documentStore,
             dashboardStore: dashboardStore,
-            automationStore: automationStore);
-        KustoClusterViewModel cluster = Assert.Single(viewModel.Clusters);
+            automationStore: automationStore,
+            localWorkspaceService: includeLocalhost ? new StubKustoLocalWorkspaceService() : null);
+        KustoClusterViewModel cluster = Assert.Single(viewModel.Clusters, item => item.IsRemote);
 
         cluster.EditCommand.Execute(null);
         Assert.True(viewModel.IsEditingClusterConnection);
@@ -3216,9 +3685,11 @@ public sealed partial class MainWindowViewModelTests
         viewModel.OrganizeClusterAddress = newClusterUri.AbsoluteUri;
         viewModel.OrganizeClusterDisplayName = "New ADX";
         viewModel.SaveClusterFolderCommand.Execute(null);
+        Assert.Empty(viewModel.OrganizeClusterErrorText);
         await documentStore.SaveAttempted.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
-        KustoClusterViewModel migratedCluster = Assert.Single(viewModel.Clusters);
+        KustoClusterViewModel migratedCluster = Assert.Single(viewModel.Clusters, item => item.IsRemote);
+        Assert.Equal(includeLocalhost, viewModel.Clusters.Any(item => item.IsLocalhost));
         Assert.Equal(newClusterUri, migratedCluster.ClusterUri);
         Assert.Equal("New ADX", migratedCluster.DisplayName);
         Assert.Equal("Production", migratedCluster.FolderName);
@@ -3237,9 +3708,14 @@ public sealed partial class MainWindowViewModelTests
     /// <summary>
     /// Verifies that Add Cluster normalizes a host, discovers databases, loads the selected schema, and persists it.
     /// </summary>
+    /// <param name="includeLocalhost">Whether Explorer also contains the virtual Localhost cluster.</param>
+    /// <param name="browserHost">Whether the workbench uses browser host capabilities.</param>
     /// <returns>A task that completes after cluster discovery and schema loading are verified.</returns>
-    [Fact]
-    public async Task AddClusterCommandDiscoversAndPersistsHierarchy()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AddClusterCommandDiscoversAndPersistsHierarchy(bool includeLocalhost, bool browserHost)
     {
         StubKustoCatalogService catalogService = new()
         {
@@ -3247,13 +3723,22 @@ public sealed partial class MainWindowViewModelTests
             Schema = CreateSchema("adx.contoso.com", "Telemetry", "Events"),
         };
         StubKustoConnectionStore store = new();
-        MainWindowViewModel viewModel = CreateViewModel(catalogService: catalogService, connectionStore: store);
+        using MainWindowViewModel viewModel = CreateViewModel(
+            catalogService: catalogService,
+            connectionStore: store,
+            copilotService: browserHost ? new StubKustoCopilotService { ProviderKind = KustoAIProviderKind.AzureOpenAI } : null,
+            hostCapabilities: browserHost ? CreateBrowserHostCapabilities() : null,
+            localWorkspaceService: includeLocalhost ? new StubKustoLocalWorkspaceService() : null);
         viewModel.OpenAddClusterCommand.Execute(null);
         viewModel.NewClusterAddress = "adx.contoso.com/path/to/database";
         viewModel.NewClusterDisplayName = "Contoso ADX";
         viewModel.NewClusterFolderName = "Production";
 
         await viewModel.AddClusterCommand.ExecuteAsync(null);
+        Assert.Empty(viewModel.AddClusterErrorText);
+        Assert.False(viewModel.IsAddClusterOpen);
+        Assert.False(viewModel.IsAddingCluster);
+        Assert.Equal(new Uri("https://adx.contoso.com"), catalogService.RequestedClusterUri);
         Task? selectionTask = viewModel.SelectDatabaseCommand.ExecutionTask;
         if (selectionTask is not null)
         {
@@ -3264,6 +3749,7 @@ public sealed partial class MainWindowViewModelTests
             viewModel.Clusters,
             item => item.DisplayName == "Contoso ADX");
         Assert.Equal("https://adx.contoso.com/", cluster.ClusterUri.AbsoluteUri);
+        Assert.Equal(includeLocalhost, viewModel.Clusters.Any(item => item.IsLocalhost));
         Assert.Equal("Production", cluster.FolderName);
         KustoDatabaseViewModel database = Assert.Single(cluster.Databases);
         Assert.True(database.IsSchemaLoaded);
@@ -3277,11 +3763,51 @@ public sealed partial class MainWindowViewModelTests
     }
 
     /// <summary>
+    /// Verifies duplicate remote authorities are rejected without discovery or changing the catalog.
+    /// </summary>
+    /// <param name="includeLocalhost">Whether Explorer also contains the virtual Localhost cluster.</param>
+    /// <returns>A task that completes after the duplicate connection is rejected.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddClusterCommandRejectsDuplicateRemoteAuthority(bool includeLocalhost)
+    {
+        StubKustoCatalogService catalogService = new();
+        StubKustoConnectionStore store = new()
+        {
+            Catalog = new KustoConnectionCatalog(
+                [CreateConnection("https://adx.contoso.com", "Existing", null)]),
+        };
+        using MainWindowViewModel viewModel = CreateViewModel(
+            catalogService: catalogService,
+            connectionStore: store,
+            localWorkspaceService: includeLocalhost ? new StubKustoLocalWorkspaceService() : null);
+        KustoClusterViewModel existing = Assert.Single(viewModel.Clusters, item => item.IsRemote);
+        viewModel.OpenAddClusterCommand.Execute(null);
+        viewModel.NewClusterAddress = "https://ADX.CONTOSO.COM/path/to/database";
+
+        await viewModel.AddClusterCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "This cluster is already in Explorer. Use Refresh on its tree node.",
+            viewModel.AddClusterErrorText);
+        Assert.True(viewModel.IsAddClusterOpen);
+        Assert.False(viewModel.IsAddingCluster);
+        Assert.Null(catalogService.RequestedClusterUri);
+        Assert.Same(existing, Assert.Single(viewModel.Clusters, item => item.IsRemote));
+        Assert.Equal(includeLocalhost, viewModel.Clusters.Any(item => item.IsLocalhost));
+        Assert.Null(store.SavedCatalog);
+    }
+
+    /// <summary>
     /// Verifies legacy import merges new authorities without replacing existing connections.
     /// </summary>
+    /// <param name="includeLocalhost">Whether Explorer also contains the virtual Localhost cluster.</param>
     /// <returns>A task that completes after the import merge.</returns>
-    [Fact]
-    public async Task ImportKustoExplorerDataCommandMergesAndPersistsConnections()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportKustoExplorerDataCommandMergesAndPersistsConnections(bool includeLocalhost)
     {
         Guid firstTabId = Guid.NewGuid();
         Guid secondTabId = Guid.NewGuid();
@@ -3329,12 +3855,14 @@ public sealed partial class MainWindowViewModelTests
         MainWindowViewModel viewModel = CreateViewModel(
             connectionStore: store,
             documentStore: documentStore,
-            importService: importService);
+            importService: importService,
+            localWorkspaceService: includeLocalhost ? new StubKustoLocalWorkspaceService() : null);
         viewModel.SchemaFilterText = "does not match imported connections";
 
         await viewModel.ImportKustoExplorerDataCommand.ExecuteAsync(null);
 
-        Assert.Equal(2, viewModel.Clusters.Count);
+        Assert.Equal(2, viewModel.Clusters.Count(cluster => cluster.IsRemote));
+        Assert.Equal(includeLocalhost, viewModel.Clusters.Any(cluster => cluster.IsLocalhost));
         KustoClusterViewModel imported = Assert.Single(
             viewModel.Clusters,
             cluster => cluster.DisplayName == "Fabrikam");
@@ -3389,6 +3917,100 @@ public sealed partial class MainWindowViewModelTests
             "Kusto Explorer import failed: The selected profile is malformed.",
             viewModel.StatusText);
         Assert.False(viewModel.IsImportingConnections);
+    }
+
+    /// <summary>
+    /// Verifies qualified completion uses loaded Explorer metadata without changing the execution target.
+    /// </summary>
+    [Fact]
+    public void QualifiedTableCompletionUsesLoadedSchemaWithoutChangingTabTarget()
+    {
+        Uri activeCluster = new("https://current.kusto.windows.net");
+        Uri referencedCluster = new("https://telemetry.westeurope.kusto.windows.net");
+        KustoDatabaseSchema referencedSchema = new(
+            referencedCluster.Host,
+            "Honeypot",
+            [new KustoTableSchema("RawLogs", [new("Protocol", KustoScalarType.Text), new("FirstConnection", KustoScalarType.DateTime)])]);
+        KustoConnectionCatalog catalog = new(
+        [
+            new KustoClusterConnection(activeCluster, "Current", [new KustoDatabaseConnection("Current", "Current", CreateSchema(activeCluster.Host, "Current", "CurrentTable"))]),
+            new KustoClusterConnection(referencedCluster, "Referenced", [new KustoDatabaseConnection("Honeypot", "Honeypot", referencedSchema)]),
+        ]);
+        StubKustoQueryService queries = new();
+        using MainWindowViewModel viewModel = CreateViewModel(
+            languageService: new KustoLanguageService(),
+            queryService: queries,
+            connectionStore: new StubKustoConnectionStore { Catalog = catalog });
+        KustoDocumentViewModel document = Assert.IsType<KustoDocumentViewModel>(viewModel.SelectedDocument);
+        Assert.Equal(activeCluster, document.ClusterUri);
+        const string Query = "cluster('https://telemetry.westeurope.kusto.windows.net').database('Honeypot').RawLogs\n| where ";
+
+        KustoLanguageAnalysis analysis = viewModel.Analyze(Query, Query.Length);
+
+        Assert.Contains(analysis.Completions, completion => completion.DisplayText == "Protocol");
+        Assert.Contains(analysis.Completions, completion => completion.DisplayText == "FirstConnection");
+        string completeQuery = Query + "Protocol == 'TCP'";
+        KustoLanguageAnalysis documentAnalysis = viewModel.AnalyzeDocument(completeQuery, completeQuery.Length);
+        Assert.DoesNotContain(documentAnalysis.Diagnostics, diagnostic => string.Equals(diagnostic.Severity.ToString(), "Error", StringComparison.OrdinalIgnoreCase));
+        KustoSyntaxHelp help = Assert.IsType<KustoSyntaxHelp>(viewModel.GetSyntaxHelp(completeQuery, completeQuery.LastIndexOf("Protocol", StringComparison.Ordinal) + 2));
+        Assert.Contains("Protocol", help.Title, StringComparison.Ordinal);
+        Assert.Equal(activeCluster, document.ClusterUri);
+        Assert.Equal("Current", document.DatabaseName);
+        Assert.Equal(0, queries.ExecuteCount);
+    }
+
+    /// <summary>
+    /// Verifies that selecting another database changes the schema delegated to language analysis.
+    /// </summary>
+    /// <param name="nodeKind">The database, table or column selected in Explorer.</param>
+    /// <returns>A task that completes after the selection has updated the active target.</returns>
+    [Theory]
+    [InlineData("database")]
+    [InlineData("table")]
+    [InlineData("column")]
+    public async Task ExplorerSelectionUpdatesOnlyActiveTabsDatabase(string nodeKind)
+    {
+        Uri firstCluster = new("https://first.kusto.windows.net");
+        Uri secondCluster = new("https://second.kusto.windows.net");
+        KustoConnectionCatalog catalog = new(
+        [
+            new KustoClusterConnection(firstCluster, "First cluster", [new KustoDatabaseConnection("First", "First", CreateSchema(firstCluster.Host, "First", "SharedTable"))]),
+            new KustoClusterConnection(secondCluster, "Second cluster", [new KustoDatabaseConnection("Second", "Second", CreateSchema(secondCluster.Host, "Second", "SharedTable"))]),
+        ]);
+        StubKustoLanguageService language = new();
+        StubKustoQueryService queries = new();
+        using MainWindowViewModel viewModel = CreateViewModel(
+            languageService: language,
+            queryService: queries,
+            connectionStore: new StubKustoConnectionStore { Catalog = catalog });
+        KustoDatabaseViewModel firstDatabase = viewModel.Clusters[0].Databases[0];
+        KustoDatabaseViewModel secondDatabase = viewModel.Clusters[1].Databases[0];
+        await viewModel.SelectDatabaseCommand.ExecuteAsync(firstDatabase);
+        KustoDocumentViewModel otherTab = Assert.IsType<KustoDocumentViewModel>(viewModel.SelectedDocument);
+        viewModel.NewQueryCommand.Execute(null);
+        KustoDocumentViewModel activeTab = Assert.IsType<KustoDocumentViewModel>(viewModel.SelectedDocument);
+        object selected = nodeKind switch
+        {
+            "database" => secondDatabase,
+            "table" => secondDatabase.Tables[0],
+            "column" => secondDatabase.Tables[0].Columns[0],
+            _ => throw new ArgumentOutOfRangeException(nameof(nodeKind)),
+        };
+
+        viewModel.SelectedExplorerItem = selected;
+        if (viewModel.SelectDatabaseCommand.ExecutionTask is Task selectionTask)
+        {
+            await selectionTask;
+        }
+
+        viewModel.Analyze("SharedTable", 0);
+        Assert.Equal(secondCluster, activeTab.ClusterUri);
+        Assert.Equal("Second", activeTab.DatabaseName);
+        Assert.Equal("Second", language.DatabaseSchema?.DatabaseName);
+        Assert.Equal(firstCluster, otherTab.ClusterUri);
+        Assert.Equal("First", otherTab.DatabaseName);
+        Assert.Same(selected, viewModel.SelectedExplorerItem);
+        Assert.Equal(0, queries.ExecuteCount);
     }
 
     /// <summary>
@@ -5211,6 +5833,12 @@ public sealed partial class MainWindowViewModelTests
         Assert.False(Assert.Single(viewModel.Automations).IsEnabled);
     }
 
+    /// <summary>Creates the existing synthetic workbench setup for rendered shard-dialog regressions.</summary>
+    /// <returns>A workbench with real KQL parsing and a non-networked shard executor.</returns>
+    internal static MainWindowViewModel CreateShardDialogViewModel() => CreateViewModel(
+        languageService: new KustoLanguageService(),
+        shardedQueryService: new StubKustoShardedQueryService());
+
     private static KustoDatabaseSchema CreateSchema(string clusterName, string databaseName, string tableName)
     {
         KustoTableSchema table = new(tableName, [new KustoColumnSchema("Timestamp", KustoScalarType.DateTime)]);
@@ -5410,7 +6038,7 @@ public sealed partial class MainWindowViewModelTests
     }
 
     private static MainWindowViewModel CreateViewModel(
-        StubKustoLanguageService? languageService = null,
+        IKustoLanguageService? languageService = null,
         StubKustoQueryService? queryService = null,
         StubKustoCatalogService? catalogService = null,
         StubKustoConnectionStore? connectionStore = null,
@@ -5431,7 +6059,8 @@ public sealed partial class MainWindowViewModelTests
         IKustoRecordedChainQueryGenerator? recordedChainGenerator = null,
         IKustoLocalWorkspaceService? localWorkspaceService = null,
         IKustoFederatedQueryService? federatedQueryService = null,
-        IKustoShardedQueryService? shardedQueryService = null)
+        IKustoShardedQueryService? shardedQueryService = null,
+        IKustoAgentService? agentService = null)
     {
         return new MainWindowViewModel(
             languageService ?? new StubKustoLanguageService(),
@@ -5455,7 +6084,8 @@ public sealed partial class MainWindowViewModelTests
             recordedChainGenerator,
             localWorkspaceService: localWorkspaceService,
             federatedQueryService: federatedQueryService,
-            shardedQueryService: shardedQueryService);
+            shardedQueryService: shardedQueryService,
+            agentService: agentService);
     }
 
     private static WorkbenchHostCapabilities CreateTestHostCapabilities()
@@ -5493,6 +6123,35 @@ public sealed partial class MainWindowViewModelTests
             WorkbenchStorageManagementMode.BrowserDialog,
             maximumGraphEntityCount: 25_000,
             maximumGraphRelationshipCount: 100_000);
+    }
+
+    private sealed class QueryAgentService : IKustoAgentService
+    {
+        public Task<KustoAgentRunResult> RunAsync(
+            KustoAgentRunRequest request,
+            Func<string, CancellationToken, Task<bool>>? approve = null,
+            IProgress<KustoAgentActivity>? progress = null,
+            Func<string, string, CancellationToken, Task<string>>? clientTools = null,
+            CancellationToken cancellationToken = default)
+        {
+            KustoAgentQueryProposal query = new(Guid.NewGuid(), request.Grant.Targets[0], "Event count", "StormEvents | summarize Events=count()");
+            return Task.FromResult(new KustoAgentRunResult(request.RunId, "KQL ready; schema-validated, not executed.", [], queries: [query], tasks: [new("query", "Write event-count KQL", KustoAgentTaskKind.Query, ArtifactId: query.Id.ToString("D"))]));
+        }
+    }
+
+    private sealed class InvestigationAgentService : IKustoAgentService
+    {
+        public Task<KustoAgentRunResult> RunAsync(
+            KustoAgentRunRequest request,
+            Func<string, CancellationToken, Task<bool>>? approve = null,
+            IProgress<KustoAgentActivity>? progress = null,
+            Func<string, string, CancellationToken, Task<string>>? clientTools = null,
+            CancellationToken cancellationToken = default)
+        {
+            KustoQueryResult result = new([new KustoResultTable("Counts", [new KustoResultColumn("Count", "long")], [new KustoResultRow(["3"])])], TimeSpan.FromMilliseconds(1));
+            KustoAgentQueryEvidence evidence = new(Guid.NewGuid(), request.Grant.Targets[0], "StormEvents | count", DateTimeOffset.UnixEpoch, result, null);
+            return Task.FromResult(new KustoAgentRunResult(request.RunId, "Reviewed: three events require investigation.", [evidence]));
+        }
     }
 
     private sealed class StubKustoLanguageService : IKustoLanguageService
@@ -6330,10 +6989,13 @@ public sealed partial class MainWindowViewModelTests
 
         public KustoDatabaseSchema Schema { get; init; }
 
+        public Uri? RequestedClusterUri { get; private set; }
+
         public Task<IReadOnlyList<KustoDatabaseInfo>> GetDatabasesAsync(
             Uri clusterUri,
             CancellationToken cancellationToken = default)
         {
+            RequestedClusterUri = clusterUri;
             return Task.FromResult(Databases);
         }
 

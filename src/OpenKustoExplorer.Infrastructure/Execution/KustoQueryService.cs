@@ -21,6 +21,7 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
 {
     private const int MaximumProfilePhotoSize = 5 * 1024 * 1024;
     private static readonly string[] MicrosoftGraphScopes = ["https://graph.microsoft.com/User.Read"];
+    private readonly KustoAuthenticationGate authenticationGate = new();
     private readonly Dictionary<string, KustoAuthenticationSession> authenticationSessions = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> displayNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly KustoExecutionService executionService;
@@ -69,6 +70,13 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
 
     /// <inheritdoc />
     public event EventHandler? SignedInUsersChanged;
+
+    /// <inheritdoc />
+    public IDisposable BeginUserInitiatedQuery()
+    {
+        ObjectDisposedException.ThrowIf(isDisposed, this);
+        return authenticationGate.BeginUserInitiatedQuery();
+    }
 
     /// <inheritdoc />
     public Task<KustoQueryResult> ExecuteAsync(
@@ -211,6 +219,7 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
                     authenticationSession.Dispose();
                 }
 
+                authenticationGate.Dispose();
                 authenticationSessions.Clear();
                 publicClientApplications.Clear();
                 displayNames.Clear();
@@ -393,7 +402,8 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
             KustoAuthenticationSession newSession = new(
                 metadata,
                 publicClientApplication,
-                OnAuthenticationCompleted);
+                OnAuthenticationCompleted,
+                authenticationGate);
 
             lock (synchronizationRoot)
             {

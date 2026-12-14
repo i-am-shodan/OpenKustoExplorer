@@ -1,0 +1,92 @@
+<UserControl
+    x:Class="OpenKustoExplorer.Desktop.Controls.KustoTimePivotView"
+    x:CompileBindings="True"
+    x:DataType="presentation:KustoTimePivotViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="clr-namespace:OpenKustoExplorer.Desktop.Controls"
+    xmlns:presentation="clr-namespace:OpenKustoExplorer.Presentation.Workbench;assembly=OpenKustoExplorer.Presentation">
+  <Grid RowDefinitions="Auto,Auto,Auto,2*,Auto,*,Auto" RowSpacing="5">
+    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <TextBlock Text="Start" VerticalAlignment="Center" Classes="tertiary" />
+        <ComboBox Width="150" ItemsSource="{Binding TimeColumns}" SelectedItem="{Binding StartTimeColumn, Mode=TwoWay}" AutomationProperties.Name="Time pivot start column" />
+        <TextBlock Text="End" VerticalAlignment="Center" Classes="tertiary" IsVisible="{Binding HasEndTime}" />
+        <ComboBox Width="150" ItemsSource="{Binding TimeColumns}" SelectedItem="{Binding EndTimeColumn, Mode=TwoWay}" IsVisible="{Binding HasEndTime}" AutomationProperties.Name="Time pivot end column" />
+        <CheckBox Content="End time" IsChecked="{Binding UseEndTime, Mode=TwoWay}" IsEnabled="{Binding HasEndTime}" AutomationProperties.Name="Time pivot view by end time" />
+        <CheckBox Content="Multiple selection" IsChecked="{Binding IsAdditiveSelection, Mode=TwoWay}" AutomationProperties.Name="Time pivot additive selection" />
+        <Button Classes="treeAction" Command="{Binding PanLeftCommand}" ToolTip.Tip="Earlier" AutomationProperties.Name="Pan time pivot earlier"><LucideIcon Kind="ChevronLeft" Size="15" /></Button>
+        <Button Classes="treeAction" Command="{Binding ZoomInCommand}" ToolTip.Tip="Zoom in" AutomationProperties.Name="Zoom time pivot in"><LucideIcon Kind="ZoomIn" Size="15" /></Button>
+        <Button Classes="treeAction" Command="{Binding ZoomOutCommand}" ToolTip.Tip="Zoom out" AutomationProperties.Name="Zoom time pivot out"><LucideIcon Kind="ZoomOut" Size="15" /></Button>
+        <Button Classes="treeAction" Command="{Binding PanRightCommand}" ToolTip.Tip="Later" AutomationProperties.Name="Pan time pivot later"><LucideIcon Kind="ChevronRight" Size="15" /></Button>
+        <Button Classes="treeAction" Command="{Binding ResetViewCommand}" ToolTip.Tip="Reset time range" AutomationProperties.Name="Reset time pivot view"><LucideIcon Kind="RotateCcw" Size="15" /></Button>
+        <Button Classes="treeAction" Command="{Binding ClearSelectionCommand}" ToolTip.Tip="Clear selection" AutomationProperties.Name="Clear time pivot selection"><LucideIcon Kind="X" Size="15" /></Button>
+      </StackPanel>
+    </ScrollViewer>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <TextBlock Text="Slices" VerticalAlignment="Center" FontWeight="SemiBold" />
+        <ComboBox Width="145" ItemsSource="{Binding AvailableDimensions}" SelectedItem="{Binding SelectedDimension, Mode=TwoWay}" AutomationProperties.Name="Time pivot slice column" />
+        <Button Classes="treeAction" Command="{Binding AddSliceCommand}" ToolTip.Tip="Add slice level" AutomationProperties.Name="Add time pivot slice"><LucideIcon Kind="Plus" Size="14" /></Button>
+        <ListBox MaxWidth="380" ItemsSource="{Binding ActiveSlices}" SelectedItem="{Binding SelectedSlice, Mode=TwoWay}" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Time pivot slice levels">
+          <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ListBox.ItemsPanel>
+          <ListBox.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Margin="4,2" Text="{Binding}" /></DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+        <Button Classes="treeAction" Command="{Binding MoveSliceUpCommand}" ToolTip.Tip="Move slice earlier" AutomationProperties.Name="Move time pivot slice earlier"><LucideIcon Kind="ChevronLeft" Size="14" /></Button>
+        <Button Classes="treeAction" Command="{Binding MoveSliceDownCommand}" ToolTip.Tip="Move slice later" AutomationProperties.Name="Move time pivot slice later"><LucideIcon Kind="ArrowRight" Size="14" /></Button>
+        <Button Classes="treeAction" Command="{Binding RemoveSliceCommand}" ToolTip.Tip="Remove slice level" AutomationProperties.Name="Remove time pivot slice"><LucideIcon Kind="X" Size="14" /></Button>
+      </StackPanel>
+    </ScrollViewer>
+    <Grid Grid.Row="2" ColumnDefinitions="150,*">
+      <TextBlock Text="Events" VerticalAlignment="Center" FontWeight="SemiBold" />
+      <ItemsControl Grid.Column="1" Margin="2,0,2,0" ItemsSource="{Binding AxisTicks}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate><DataTemplate x:DataType="presentation:KustoChartAxisTickViewModel"><TextBlock Text="{Binding Label}" Classes="tertiary" FontSize="{DynamicResource TypeMetadataSize}" TextTrimming="CharacterEllipsis" /></DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Grid>
+    <ListBox Grid.Row="3" ItemsSource="{Binding VisibleRows}" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Time pivot event groups">
+      <ListBox.Styles><Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Padding" Value="0" /></Style></ListBox.Styles>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="presentation:KustoTimePivotRowViewModel">
+          <Grid ColumnDefinitions="150,*" Height="34" AutomationProperties.Name="{Binding AutomationText}">
+            <Grid ColumnDefinitions="Auto,22,*,Auto" Margin="0,0,5,0">
+              <Border Width="{Binding Indentation}" />
+              <Button Grid.Column="1" Classes="treeAction" Command="{Binding ToggleCommand}" IsVisible="{Binding HasChildren}" Padding="1" ToolTip.Tip="Expand or collapse group" AutomationProperties.Name="Expand time pivot group">
+                <Panel><LucideIcon Kind="ChevronDown" Size="13" IsVisible="{Binding IsExpanded}" /><LucideIcon Kind="ChevronRight" Size="13" IsVisible="{Binding !IsExpanded}" /></Panel>
+              </Button>
+              <Button Grid.Column="2" Command="{Binding SelectCommand}" Classes="command" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="2" ToolTip.Tip="{Binding Label}"><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" FontSize="{DynamicResource TypeCompactSize}" /></Button>
+              <TextBlock Grid.Column="3" Text="{Binding EventCount}" Classes="tertiary" VerticalAlignment="Center" FontSize="{DynamicResource TypeMetadataSize}" />
+            </Grid>
+            <controls:KustoTimePivotTimeline Grid.Column="1" Row="{Binding}" Pivot="{Binding $parent[controls:KustoTimePivotView].Pivot}" Revision="{Binding $parent[controls:KustoTimePivotView].Pivot.Revision}" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock Grid.Row="4" Text="{Binding SelectionText}" FontWeight="SemiBold" AutomationProperties.Name="Time pivot selected event count" />
+    <ScrollViewer Grid.Row="5" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+      <Grid MinWidth="{Binding MinimumTableWidth}" RowDefinitions="Auto,*">
+        <ItemsControl ItemsSource="{Binding Columns}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate><DataTemplate x:DataType="presentation:KustoResultColumnViewModel"><Border Width="{Binding DisplayWidth}" Padding="8,4" BorderBrush="{DynamicResource DecorativeDividerBrush}" BorderThickness="0,0,1,1"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" /></Border></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <controls:KustoResultGrid x:Name="PivotResults" Grid.Row="1" ItemsSource="{Binding Rows}" Background="Transparent" BorderThickness="0" SelectionMode="Multiple" KeyDown="OnResultsKeyDown" AutomationProperties.Name="Time pivot linked result rows" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <controls:KustoResultGrid.ContextMenu><ContextMenu><MenuItem Header="Copy value" Click="OnCopyValueClick" /><MenuItem Header="Copy selected rows" Click="OnCopyRowsClick" /></ContextMenu></controls:KustoResultGrid.ContextMenu>
+          <controls:KustoResultGrid.Styles><Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Padding" Value="0" /></Style></controls:KustoResultGrid.Styles>
+          <controls:KustoResultGrid.ItemTemplate>
+            <DataTemplate x:DataType="presentation:KustoResultRowViewModel">
+              <ItemsControl ItemsSource="{Binding Cells}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><controls:KustoResultRowPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate><DataTemplate x:DataType="presentation:KustoResultCellViewModel"><controls:KustoResultCell MinWidth="{Binding DisplayWidth}" MinHeight="28" BorderBrush="{DynamicResource DecorativeDividerBrush}" BorderThickness="0,0,1,1" AutomationProperties.Name="{Binding AutomationText}"><TextBlock Margin="8,4" Text="{Binding Text}" FontSize="{DynamicResource ResultCellTextSize}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Text}" /></controls:KustoResultCell></DataTemplate></ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </DataTemplate>
+          </controls:KustoResultGrid.ItemTemplate>
+        </controls:KustoResultGrid>
+      </Grid>
+    </ScrollViewer>
+    <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Classes="treeAction" Command="{Binding PreviousPageCommand}" ToolTip.Tip="Previous page" AutomationProperties.Name="Previous time pivot result page"><LucideIcon Kind="ChevronLeft" Size="14" /></Button>
+      <TextBlock Text="{Binding PageText}" VerticalAlignment="Center" />
+      <Button Classes="treeAction" Command="{Binding NextPageCommand}" ToolTip.Tip="Next page" AutomationProperties.Name="Next time pivot result page"><LucideIcon Kind="ChevronRight" Size="14" /></Button>
+    </StackPanel>
+  </Grid>
+</UserControl>

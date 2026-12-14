@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\OpenKustoExplorer.Agents\OpenKustoExplorer.Agents.csproj" />
     <ProjectReference Include="..\..\src\OpenKustoExplorer.Avalonia\OpenKustoExplorer.Avalonia.csproj" />
     <ProjectReference Include="..\..\src\OpenKustoExplorer.Kusto\OpenKustoExplorer.Kusto.csproj" />
     <ProjectReference Include="..\..\src\OpenKustoExplorer.Local\OpenKustoExplorer.Local.csproj" />

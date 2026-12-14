@@ -933,7 +933,8 @@ public sealed class JsonGraphStore : IGraphStore, IGraphQueryService, IDisposabl
 
     private static void ValidateWriteTarget(GraphDocument graph, GraphWriteTarget target)
     {
-        if (graph.ActiveGenerationId != target.ExpectedGenerationId)
+        if (graph.ActiveGenerationId != target.ExpectedGenerationId
+            || (target.ExpectedIngestionCount is long expected && GetActiveGeneration(graph).Ingestions.Count != expected))
         {
             throw new InvalidOperationException("The graph changed before the operation could be completed.");
         }

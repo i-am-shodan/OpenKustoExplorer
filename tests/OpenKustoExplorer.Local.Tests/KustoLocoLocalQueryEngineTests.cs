@@ -11,6 +11,54 @@ namespace OpenKustoExplorer.Local.Tests;
 /// </summary>
 public sealed class KustoLocoLocalQueryEngineTests
 {
+    /// <summary>Verifies an empty membership predicate produces an empty table with its original schema.</summary>
+    /// <returns>A task that completes after scalar-false filtering and aggregation are evaluated.</returns>
+    [Fact]
+    public async Task ExecuteAsyncSupportsScalarFalsePredicates()
+    {
+        using KustoLocoLocalQueryEngine engine = new();
+        await engine.ReplaceTableAsync("Events", [new KustoLocalColumn("IPAddress", typeof(string), ["192.0.2.1"])]);
+
+        KustoResultTable empty = Assert.Single((await engine.ExecuteAsync("Events | where false")).Tables);
+        KustoResultTable count = Assert.Single((await engine.ExecuteAsync("Events | where false | count")).Tables);
+
+        Assert.Empty(empty.Rows);
+        Assert.Equal("IPAddress", Assert.Single(empty.Columns).Name);
+        Assert.Equal("0", Assert.Single(count.Rows).Values[0]);
+    }
+
+    /// <summary>Verifies every gallery example executes without external tables or credentials.</summary>
+    /// <returns>A task that completes after all sample queries are evaluated.</returns>
+    [Fact]
+    public async Task EveryVisualizationExampleExecutesLocally()
+    {
+        using KustoLocoLocalQueryEngine engine = new();
+        foreach (KustoVisualizationDescriptor descriptor in KustoVisualizationCatalog.All)
+        {
+            KustoQueryResult result = await engine.ExecuteAsync(descriptor.ExampleQuery);
+            KustoResultTable table = Assert.Single(result.Tables);
+            int expectedRows = descriptor.Kind switch
+            {
+                KustoVisualizationKind.Card => 1,
+                KustoVisualizationKind.TimePivot => 6,
+                KustoVisualizationKind.BarChart or KustoVisualizationKind.ColumnChart
+                    or KustoVisualizationKind.PieChart or KustoVisualizationKind.TreeMap => 4,
+                _ => 8,
+            };
+
+            Assert.Equal(expectedRows, table.Rows.Count);
+            Assert.NotEmpty(table.Columns);
+            Assert.NotNull(result.Visualization);
+            Assert.Equal(descriptor.Kind, result.Visualization.Kind);
+            Assert.All(table.Rows, row => Assert.Equal(table.Columns.Count, row.Values.Count));
+            if (descriptor.Kind == KustoVisualizationKind.TimePivot)
+            {
+                Assert.Equal(["Service"], result.Visualization.SeriesColumns);
+                Assert.Equal("StartTime", table.Columns[0].Name);
+            }
+        }
+    }
+
     /// <summary>
     /// Verifies typed local columns can be filtered and summarized into the shared result model.
     /// </summary>

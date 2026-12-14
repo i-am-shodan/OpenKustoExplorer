@@ -1,8 +1,10 @@
+using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Input;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Desktop.Charts;
+using OpenKustoExplorer.Desktop.Controls;
 using OpenKustoExplorer.Presentation.Workbench;
 
 namespace OpenKustoExplorer.Presentation.Tests.Desktop;
@@ -12,6 +14,30 @@ namespace OpenKustoExplorer.Presentation.Tests.Desktop;
 /// </summary>
 public sealed class KustoChartTests
 {
+    /// <summary>Verifies a keyboard-selected timeline bin filters exact original event rows.</summary>
+    [Fact]
+    public void TimePivotKeyboardSelectionPreservesOriginalRow()
+    {
+        KustoResultTable table = new(
+            "PrimaryResult",
+            [new("Timestamp", "datetime"), new("Event", "string")],
+            [new(["2026-01-01T00:00:00Z", "First"]), new(["2026-01-01T01:00:00Z", "Last"])]);
+        Assert.True(KustoTimePivotViewModel.TryCreate(table, new(KustoVisualizationKind.TimePivot), out KustoTimePivotViewModel? pivot, out string message), message);
+        Assert.NotNull(pivot);
+        KustoTimePivotTimeline timeline = new() { Pivot = pivot, Row = pivot.VisibleRows[0] };
+        KeyEventArgs lastBin = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.End };
+        KeyEventArgs select = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space };
+
+        timeline.RaiseEvent(lastBin);
+        timeline.RaiseEvent(select);
+
+        Assert.True(lastBin.Handled);
+        Assert.True(select.Handled);
+        Assert.Equal([1], pivot.FilteredRowOrdinals);
+        Assert.Equal("Last", Assert.Single(pivot.Rows).Cells[1].Text);
+        Assert.Contains("events", AutomationProperties.GetName(timeline), StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Verifies keyboard inspection exposes the same point values through automation.
     /// </summary>
