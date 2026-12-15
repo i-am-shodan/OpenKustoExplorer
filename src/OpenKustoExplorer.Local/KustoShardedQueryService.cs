@@ -121,10 +121,12 @@ public sealed class KustoShardedQueryService : IKustoShardedQueryService
         foreach (KustoShardDimension dimension in request.ValueDimensions)
         {
             sets = sets.SelectMany(existing => dimension.Values.Select(value =>
-                (IReadOnlyList<KustoQueryParameter>)[.. existing, new KustoQueryParameter(
+                (IReadOnlyList<KustoQueryParameter>)[
+                    .. existing, new KustoQueryParameter(
                     dimension.ParameterName,
                     dimension.TypeName,
-                    value)])).ToList();
+                    value),
+                ])).ToList();
         }
 
         return sets;

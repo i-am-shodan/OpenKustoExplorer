@@ -241,10 +241,12 @@ internal static class Program
                 workspace.ReplaceTableAsync(new KustoLocalTable(
                     "Scratch",
                     "cves_for_edge",
-                    [new KustoLocalColumn(
+                    [
+                        new KustoLocalColumn(
                         "Line",
                         typeof(string),
-                        ["Edge reports CVE-2024-12345 and CVE-2024-99999"])]))
+                        ["Edge reports CVE-2024-12345 and CVE-2024-99999"]),
+                    ]))
                     .GetAwaiter()
                     .GetResult();
             }
@@ -596,11 +598,13 @@ internal static class Program
                         new KustoResultColumn("ip_addr", "string"),
                         new KustoResultColumn("hostname", "string"),
                     ],
-                    [new KustoResultRow([
-                        CreateTextValue("analyst@example.test"),
-                        CreateTextValue(ipAddress),
-                        CreateTextValue(Hostname),
-                    ])]),
+                    [
+                        new KustoResultRow([
+                            CreateTextValue("analyst@example.test"),
+                            CreateTextValue(ipAddress),
+                            CreateTextValue(Hostname),
+                        ]),
+                    ]),
                 startedAtUtc.AddMinutes(1));
             KustoRecordedValueCoordinate start = new(firstExecution, 0, 0, 0);
             KustoRecordedValueCoordinate destination = new(secondExecution, 0, 0, 2);

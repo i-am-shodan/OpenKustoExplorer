@@ -90,7 +90,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// </summary>
     public ThemePreference ThemePreference
     {
-        get => themePreference;
+        get
+        {
+            return themePreference;
+        }
+
         set
         {
             if (themePreference != value)
@@ -108,7 +112,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// </summary>
     public WorkbenchDensity Density
     {
-        get => density;
+        get
+        {
+            return density;
+        }
+
         set
         {
             if (density != value)
@@ -125,7 +133,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// </summary>
     public KustoCopilotModel CopilotDefaultModel
     {
-        get => copilotDefaultModel;
+        get
+        {
+            return copilotDefaultModel;
+        }
+
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -143,7 +155,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// <inheritdoc />
     public KustoAIProviderKind ProviderKind
     {
-        get => providerKind;
+        get
+        {
+            return providerKind;
+        }
+
         set
         {
             if (!Enum.IsDefined(value))
@@ -177,7 +193,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// <inheritdoc />
     public KustoAzureOpenAIAuthenticationKind AzureOpenAIAuthenticationKind
     {
-        get => azureOpenAIAuthenticationKind;
+        get
+        {
+            return azureOpenAIAuthenticationKind;
+        }
+
         set
         {
             if (!Enum.IsDefined(value))
@@ -197,12 +217,19 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// <inheritdoc />
     public string AzureOpenAIApiKeyEnvironmentVariable
     {
-        get => azureOpenAIApiKeyEnvironmentVariable;
-        set => SetProviderText(
+        get
+        {
+            return azureOpenAIApiKeyEnvironmentVariable;
+        }
+
+        set
+        {
+            SetProviderText(
             ref azureOpenAIApiKeyEnvironmentVariable,
             value,
             nameof(AzureOpenAIApiKeyEnvironmentVariable),
             DefaultAzureOpenAIApiKeyEnvironmentVariable);
+        }
     }
 
     /// <inheritdoc />
@@ -222,12 +249,19 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// <inheritdoc />
     public string OpenAIApiKeyEnvironmentVariable
     {
-        get => openAIApiKeyEnvironmentVariable;
-        set => SetProviderText(
+        get
+        {
+            return openAIApiKeyEnvironmentVariable;
+        }
+
+        set
+        {
+            SetProviderText(
             ref openAIApiKeyEnvironmentVariable,
             value,
             nameof(OpenAIApiKeyEnvironmentVariable),
             DefaultOpenAIApiKeyEnvironmentVariable);
+        }
     }
 
     /// <summary>
@@ -235,7 +269,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// </summary>
     public bool CopilotShareTabContentByDefault
     {
-        get => copilotShareTabContentByDefault;
+        get
+        {
+            return copilotShareTabContentByDefault;
+        }
+
         set
         {
             if (copilotShareTabContentByDefault != value)
@@ -252,7 +290,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// </summary>
     public bool CopilotShareSchemaByDefault
     {
-        get => copilotShareSchemaByDefault;
+        get
+        {
+            return copilotShareSchemaByDefault;
+        }
+
         set
         {
             if (copilotShareSchemaByDefault != value)
@@ -269,7 +311,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// </summary>
     public bool CopilotShareResultDataByDefault
     {
-        get => copilotShareResultDataByDefault;
+        get
+        {
+            return copilotShareResultDataByDefault;
+        }
+
         set
         {
             if (copilotShareResultDataByDefault != value)
@@ -294,7 +340,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// </summary>
     public bool CopilotEnableMicrosoftLearnMcpByDefault
     {
-        get => copilotEnableMicrosoftLearnMcpByDefault;
+        get
+        {
+            return copilotEnableMicrosoftLearnMcpByDefault;
+        }
+
         set
         {
             if (copilotEnableMicrosoftLearnMcpByDefault != value)
@@ -311,7 +361,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// </summary>
     public bool CopilotEnableAzureMcpByDefault
     {
-        get => copilotEnableAzureMcpByDefault;
+        get
+        {
+            return copilotEnableAzureMcpByDefault;
+        }
+
         set
         {
             bool allowedValue = value && CanEnableAzureMcpByDefault;
@@ -335,7 +389,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// </summary>
     public int TextZoomPercentage
     {
-        get => textZoomPercentage;
+        get
+        {
+            return textZoomPercentage;
+        }
+
         set
         {
             int boundedValue = NormalizeTextZoomPercentage(value, MaximumTextZoomPercentage);
@@ -355,7 +413,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// </summary>
     public int ResultTextZoomPercentage
     {
-        get => resultTextZoomPercentage;
+        get
+        {
+            return resultTextZoomPercentage;
+        }
+
         set
         {
             int boundedValue = NormalizeTextZoomPercentage(value, MaximumResultTextZoomPercentage);
@@ -380,7 +442,11 @@ public sealed class AppearanceSettings : IKustoAIProviderConfiguration, INotifyP
     /// </summary>
     public bool ShowKqlHoverHelp
     {
-        get => showKqlHoverHelp;
+        get
+        {
+            return showKqlHoverHelp;
+        }
+
         set
         {
             if (showKqlHoverHelp != value)

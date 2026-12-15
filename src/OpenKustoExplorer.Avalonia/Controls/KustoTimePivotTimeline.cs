@@ -184,5 +184,6 @@ public sealed class KustoTimePivotTimeline : Control
     }
 
     private IBrush ResolveBrush(string key, string fallback) => TryGetResource(key, ActualThemeVariant, out object? resource) && resource is IBrush brush
-        ? brush : new SolidColorBrush(Color.Parse(fallback));
+        ? brush
+        : new SolidColorBrush(Color.Parse(fallback));
 }

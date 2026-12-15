@@ -70,7 +70,11 @@ public sealed class KustoVisualizationWorkspaceViewModel : ObservableObject
     /// <summary>Gets or sets the chart currently being browsed.</summary>
     public KustoVisualizationChoiceViewModel SelectedChoice
     {
-        get => selectedChoice;
+        get
+        {
+            return selectedChoice;
+        }
+
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -109,7 +113,11 @@ public sealed class KustoVisualizationWorkspaceViewModel : ObservableObject
     /// <summary>Gets a value indicating whether the visualization picker is expanded.</summary>
     public bool IsPickerVisible
     {
-        get => isPickerVisible;
+        get
+        {
+            return isPickerVisible;
+        }
+
         private set
         {
             if (SetProperty(ref isPickerVisible, value) && !value)

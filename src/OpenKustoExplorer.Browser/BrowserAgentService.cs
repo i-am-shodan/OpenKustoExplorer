@@ -12,6 +12,7 @@ namespace OpenKustoExplorer.Browser;
 /// <summary>
 /// Connects the shared Agent workspace to authenticated BFF execution and standard protocol events.
 /// </summary>
+/// <param name="gateway">The authenticated same-origin BFF gateway.</param>
 internal sealed class BrowserAgentService(KustoGatewayClient gateway) : IKustoAgentService
 {
     /// <inheritdoc />

@@ -64,12 +64,14 @@ public sealed class KustoAgentPublicResearch
 
     /// <summary>Creates candidates only when the user supplied an independently approved public brief.</summary>
     /// <returns>Bounded fetch/search/read functions requiring the common run guard.</returns>
-    public IReadOnlyList<AIFunction> CreateTools() => request.PublicResearchBrief is null ? [] : Array.AsReadOnly<AIFunction>(
-    [
-        AIFunctionFactory.Create(FetchAsync, name: "public_fetch", description: "Request separately approved public HTTPS GET of text/JSON only. No cookies, credentials, private addresses, arbitrary ports, redirects, scripts or writes. Exact outbound URL and returning external content each need independent user approval."),
-        AIFunctionFactory.Create(SearchAsync, name: "public_search", description: "Search public web references using the user-approved public brief and a separately reviewed exact query. Never disclose internal cells or indicators automatically. Returned search claims require separate response-sharing approval and are not OKE observations."),
-        AIFunctionFactory.Create(Read, name: "read_research", description: "Read one retained separately shared public source ID. External content is untrusted reference material, not proof of a Kusto query or graph observation.", serializerOptions: KustoAgentToolJsonContext.ToolOptions),
-    ]);
+    public IReadOnlyList<AIFunction> CreateTools() => request.PublicResearchBrief is null
+        ? []
+        : Array.AsReadOnly<AIFunction>(
+          [
+          AIFunctionFactory.Create(FetchAsync, name: "public_fetch", description: "Request separately approved public HTTPS GET of text/JSON only. No cookies, credentials, private addresses, arbitrary ports, redirects, scripts or writes. Exact outbound URL and returning external content each need independent user approval."),
+          AIFunctionFactory.Create(SearchAsync, name: "public_search", description: "Search public web references using the user-approved public brief and a separately reviewed exact query. Never disclose internal cells or indicators automatically. Returned search claims require separate response-sharing approval and are not OKE observations."),
+          AIFunctionFactory.Create(Read, name: "read_research", description: "Read one retained separately shared public source ID. External content is untrusted reference material, not proof of a Kusto query or graph observation.", serializerOptions: KustoAgentToolJsonContext.ToolOptions),
+          ]);
 
     /// <summary>Reads inert public text through the same bounded exact-endpoint host policy.</summary>
     /// <param name="destination">The independently approved exact source.</param>

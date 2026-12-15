@@ -39,10 +39,12 @@ public sealed class KustoRecordedSessionArchiveServiceTests
                 KustoRecordedExecutionStatus.Succeeded,
                 DateTimeOffset.UtcNow,
                 new KustoQueryResult(
-                    [new KustoResultTable(
+                    [
+                        new KustoResultTable(
                         "PrimaryResult",
                         [new KustoResultColumn("Value", "long")],
-                        [new KustoResultRow(["1"])])],
+                        [new KustoResultRow(["1"])]),
+                    ],
                     TimeSpan.Zero),
                 null));
         await store.StopRecordingAsync(period.Id, DateTimeOffset.UtcNow);

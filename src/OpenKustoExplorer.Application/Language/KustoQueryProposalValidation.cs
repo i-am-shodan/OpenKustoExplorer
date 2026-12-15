@@ -31,7 +31,8 @@ public static class KustoQueryProposalValidation
         }
 
         KustoLanguageAnalysis analysis = languageService.Analyze(queryText, queryText.Length, schema, knownSchemas, cancellationToken);
-        return analysis.Diagnostics.Count == 0 ? null
+        return analysis.Diagnostics.Count == 0
+            ? null
             : string.Join(Environment.NewLine, analysis.Diagnostics.Take(20).Select(diagnostic => Format(queryText, diagnostic)));
     }
 

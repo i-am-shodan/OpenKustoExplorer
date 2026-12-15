@@ -207,11 +207,13 @@ public sealed class KustoAgentServiceTests
             {
                 int review = role == "Reviewer" ? ++reviews : 0;
                 KustoAgentFrameworkTests.ScriptedChatClient client = new((messages, _, call) => role == "Reviewer"
-                    ? ReviewCorrection(review, call) : ProduceFindings(messages, call));
+                    ? ReviewCorrection(review, call)
+                    : ProduceFindings(messages, call));
                 return Task.FromResult<AIAgent>(KustoAgentFactory.CreateChatAgent(client, role, instructions, scope, tools));
             },
             (_, _) => Task.FromResult(schema),
-            (_, _, _) => ++executions == 1 ? Task.FromException<KustoQueryResult>(new InvalidOperationException("Synthetic failure"))
+            (_, _, _) => ++executions == 1
+                ? Task.FromException<KustoQueryResult>(new InvalidOperationException("Synthetic failure"))
                 : Task.FromResult(new KustoQueryResult([], TimeSpan.Zero)));
 
         KustoAgentRunResult result = await service.RunAsync(new("Investigate activity.", grant, KustoAIProviderKind.OpenAI, "synthetic"));
@@ -526,7 +528,8 @@ public sealed class KustoAgentServiceTests
     }
 
     private static string ResultText(FunctionResultContent result) => result.Result is JsonElement { ValueKind: JsonValueKind.String } json
-        ? json.GetString()! : result.Result?.ToString() ?? string.Empty;
+        ? json.GetString()!
+        : result.Result?.ToString() ?? string.Empty;
 
     private static ChatResponse Review(IReadOnlyList<ChatMessage> messages, ChatOptions options, int call)
     {

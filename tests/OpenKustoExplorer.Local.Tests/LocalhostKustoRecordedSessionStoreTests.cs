@@ -153,10 +153,12 @@ public sealed class LocalhostKustoRecordedSessionStoreTests
                     null));
                 string value = new('x', valueLength);
                 KustoQueryResult result = new(
-                    [new KustoResultTable(
+                    [
+                        new KustoResultTable(
                         "PrimaryResult",
                         [new KustoResultColumn("Value", "string")],
-                        Enumerable.Range(0, sourceRowCount).Select(_ => new KustoResultRow([value])))],
+                        Enumerable.Range(0, sourceRowCount).Select(_ => new KustoResultRow([value]))),
+                    ],
                     TimeSpan.FromSeconds(1));
 
                 await recordingStore.CompleteExecutionAsync(

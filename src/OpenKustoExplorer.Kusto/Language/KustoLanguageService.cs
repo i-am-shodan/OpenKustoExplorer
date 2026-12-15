@@ -45,7 +45,8 @@ public sealed class KustoLanguageService : IKustoLanguageService
         {
             KustoFederatedQueryPlanner planner = new();
             string localText = planner.TryPlan(text, localDatabaseName, out KustoFederatedQueryPlan? plan)
-                ? plan!.LocalQueryText : text;
+                ? plan!.LocalQueryText
+                : text;
             string? unsupported = null;
             KustoCode.Parse(localText).Syntax.WalkNodes(node =>
             {

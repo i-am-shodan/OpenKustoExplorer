@@ -35,7 +35,11 @@ public sealed class KustoAgentQuestionViewModel : ObservableObject
     /// <summary>Gets or sets the selected suggested answer; selection alone never resumes work.</summary>
     public string? SelectedOption
     {
-        get => selectedOption;
+        get
+        {
+            return selectedOption;
+        }
+
         set
         {
             if (SetProperty(ref selectedOption, value))
@@ -53,7 +57,11 @@ public sealed class KustoAgentQuestionViewModel : ObservableObject
     /// <summary>Gets or sets a custom answer, independently of the chat composer.</summary>
     public string CustomAnswer
     {
-        get => customAnswer;
+        get
+        {
+            return customAnswer;
+        }
+
         set
         {
             if (SetProperty(ref customAnswer, value))

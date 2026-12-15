@@ -47,7 +47,11 @@ public sealed class KustoAgentChatMessageViewModel : ObservableObject
     /// <summary>Gets the retained public message content.</summary>
     public string Text
     {
-        get => text;
+        get
+        {
+            return text;
+        }
+
         private set
         {
             if (SetProperty(ref text, value))
@@ -77,20 +81,22 @@ public sealed class KustoAgentChatMessageViewModel : ObservableObject
     public string BackgroundHex => IsUser ? "#1F087A72" : "#14000000";
 
     /// <summary>Gets the concise human-readable speaker or operation title.</summary>
-    public string Title => IsOperation ? DescribeOperation().Title : Role switch
-    {
-        "Planning" => "Planning the investigation",
-        "Running" => "Investigation in progress",
-        "Review" => "Reviewing the findings",
-        "Schema" => "Schema inspected",
-        "Query" => "Running an approved query",
-        "Evidence" => "Query results retained",
-        "Tools" => "Investigation tools ready",
-        "Completed" => "Investigation complete",
-        "Partial" => "Investigation incomplete",
-        "Paused" => "Investigation paused",
-        _ => Role,
-    };
+    public string Title => IsOperation
+        ? DescribeOperation().Title
+        : Role switch
+        {
+            "Planning" => "Planning the investigation",
+            "Running" => "Investigation in progress",
+            "Review" => "Reviewing the findings",
+            "Schema" => "Schema inspected",
+            "Query" => "Running an approved query",
+            "Evidence" => "Query results retained",
+            "Tools" => "Investigation tools ready",
+            "Completed" => "Investigation complete",
+            "Partial" => "Investigation incomplete",
+            "Paused" => "Investigation paused",
+            _ => Role,
+        };
 
     /// <summary>Gets the Markdown body or the operation's public purpose.</summary>
     public string DisplayText
@@ -115,7 +121,11 @@ public sealed class KustoAgentChatMessageViewModel : ObservableObject
     /// <summary>Gets a value indicating whether this entry requires a decision.</summary>
     public bool IsPending
     {
-        get => isPending;
+        get
+        {
+            return isPending;
+        }
+
         private set
         {
             if (SetProperty(ref isPending, value))
@@ -136,7 +146,11 @@ public sealed class KustoAgentChatMessageViewModel : ObservableObject
     /// <summary>Gets the recorded decision after an inline action completes.</summary>
     public string Outcome
     {
-        get => outcome;
+        get
+        {
+            return outcome;
+        }
+
         private set
         {
             if (SetProperty(ref outcome, value))
@@ -175,7 +189,8 @@ public sealed class KustoAgentChatMessageViewModel : ObservableObject
     {
         int separator = Text.IndexOf('\n');
         string name = separator < 0 ? Text : Text[..separator];
-        return Operations.TryGetValue(name, out (string Title, string Description) operation) ? operation
+        return Operations.TryGetValue(name, out (string Title, string Description) operation)
+            ? operation
             : ("Using an extension tool", "Using a connected tool for this investigation within its approved scope.");
     }
 }

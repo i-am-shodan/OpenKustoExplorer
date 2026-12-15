@@ -167,7 +167,11 @@ public sealed class KustoAutomationViewModel : ObservableObject
     /// </summary>
     public bool IsEnabled
     {
-        get => isEnabled;
+        get
+        {
+            return isEnabled;
+        }
+
         set
         {
             if (SetProperty(ref isEnabled, value))
@@ -184,7 +188,11 @@ public sealed class KustoAutomationViewModel : ObservableObject
     /// </summary>
     public bool IsRunning
     {
-        get => isRunning;
+        get
+        {
+            return isRunning;
+        }
+
         private set
         {
             if (SetProperty(ref isRunning, value))
@@ -201,7 +209,11 @@ public sealed class KustoAutomationViewModel : ObservableObject
     /// </summary>
     public DateTimeOffset NextRunAtUtc
     {
-        get => nextRunAtUtc;
+        get
+        {
+            return nextRunAtUtc;
+        }
+
         private set
         {
             if (SetProperty(ref nextRunAtUtc, value))

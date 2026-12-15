@@ -139,7 +139,11 @@ public sealed class KustoAgentRunViewModel : ObservableObject, IDisposable
     /// <summary>Gets or sets the user goal.</summary>
     public string Goal
     {
-        get => goal;
+        get
+        {
+            return goal;
+        }
+
         set
         {
             if (SetProperty(ref goal, value))
@@ -152,7 +156,11 @@ public sealed class KustoAgentRunViewModel : ObservableObject, IDisposable
     /// <summary>Gets or sets a value indicating whether approved read-only queries may execute autonomously.</summary>
     public bool AutonomousQueries
     {
-        get => autonomousQueries;
+        get
+        {
+            return autonomousQueries;
+        }
+
         set
         {
             if (SetProperty(ref autonomousQueries, value))
@@ -175,7 +183,11 @@ public sealed class KustoAgentRunViewModel : ObservableObject, IDisposable
     /// <summary>Gets or sets the always-available conversation composer.</summary>
     public string Input
     {
-        get => input;
+        get
+        {
+            return input;
+        }
+
         set
         {
             if (SetProperty(ref input, value))
@@ -506,12 +518,7 @@ public sealed class KustoAgentRunViewModel : ObservableObject, IDisposable
             querySource = captureWorkspace().FirstOrDefault(tab => tab.Id == getActiveDocumentId?.Invoke());
             if (conversationTurn)
             {
-                if (KustoAgentTimeRangeParser.TryParse(Goal, DateTimeOffset.UtcNow, isAnswer: false, out (DateTimeOffset StartUtc, DateTimeOffset EndUtc) stated))
-                {
-                    conversationTimeRange = stated;
-                }
-
-                PrepareConversationScope();
+                PrepareConversationTurn();
             }
 
             if (!double.IsFinite(LookbackHours) || LookbackHours <= 0 || LookbackHours > 720)
@@ -558,6 +565,16 @@ public sealed class KustoAgentRunViewModel : ObservableObject, IDisposable
     private IEnumerable<KustoDataSourceTarget> CaptureTargets(KustoAgentTableScope[] scopes) => conversationTurn
         ? getSchemas().Select(item => item.Target).Distinct().OrderBy(target => target.Equals(querySource?.Target) ? 0 : 1)
         : scopes.Select(table => table.Target).Distinct();
+
+    private void PrepareConversationTurn()
+    {
+        if (KustoAgentTimeRangeParser.TryParse(Goal, DateTimeOffset.UtcNow, isAnswer: false, out (DateTimeOffset StartUtc, DateTimeOffset EndUtc) stated))
+        {
+            conversationTimeRange = stated;
+        }
+
+        PrepareConversationScope();
+    }
 
     private async Task ResolveConversationTimeAsync(CancellationToken cancellationToken)
     {

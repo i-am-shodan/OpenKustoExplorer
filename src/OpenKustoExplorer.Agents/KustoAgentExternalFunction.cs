@@ -129,7 +129,8 @@ public sealed class KustoAgentExternalFunction : DelegatingAIFunction
             writer.WriteEndObject();
         }
 
-        return bytes.Length <= 8_192 ? Encoding.UTF8.GetString(bytes.ToArray())
+        return bytes.Length <= 8_192
+            ? Encoding.UTF8.GetString(bytes.ToArray())
             : throw new ArgumentException("The external payload exceeds its disclosure limit.", nameof(arguments));
     }
 

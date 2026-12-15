@@ -72,7 +72,8 @@ public sealed class KustoDesktopAgentService : IKustoAgentService
         }
 
         using IChatClient? chatClient = request.ProviderKind == KustoAIProviderKind.GitHubCopilot
-            ? null : CreateChatClient(request);
+            ? null
+            : CreateChatClient(request);
         KustoAgentService service = new(
             (run, role, instructions, scope, tools, token) => chatClient is null
                 ? copilot.CreateAgentAsync(role, run.Model, instructions, scope, tools, token)

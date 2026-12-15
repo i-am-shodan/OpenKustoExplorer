@@ -125,7 +125,8 @@ public sealed class KustoAgentService : IKustoAgentService
         using KustoAgentRecoverySession recovery = await KustoAgentRecoverySession.CreateAsync(request, journal, approve, cancellationToken).ConfigureAwait(false);
         request = recovery.Request;
         using KustoAgentDeadline deadline = new(recovery.ActiveLimit, clock, cancellationToken);
-        Func<string, CancellationToken, Task<bool>>? supervisedApproval = approve is null ? null
+        Func<string, CancellationToken, Task<bool>>? supervisedApproval = approve is null
+            ? null
             : (details, token) => ApproveWithCheckpointAsync(recovery, deadline, approve, details, token);
         using KustoAgentRunTools tools = new(
             request,
@@ -165,7 +166,8 @@ public sealed class KustoAgentService : IKustoAgentService
             string context = DescribeScope(request) + recovery.ContinuationContext;
             Report("Running", "Working toward the requested outputs.");
             (string report, bool partial) = await CompleteGoalAsync(request, context, scope, functions, tools, research, extensions, recovery, skillSource, skillProviders, progress, runLifetime.Token).ConfigureAwait(false);
-            string completion = partial ? "Some requested work remains incomplete; inspect the task state and blockers."
+            string completion = partial
+                ? "Some requested work remains incomplete; inspect the task state and blockers."
                 : "Requested deliverables verified. Applying proposals or publishing artifacts remains explicit.";
             Report(partial ? "Partial" : "Completed", completion);
             return await FinishCheckpointAsync(recovery, recovery.CreateResult(report, tools, research, extensions, partial), partial ? "Partial" : "Completed").ConfigureAwait(false);
@@ -182,16 +184,7 @@ public sealed class KustoAgentService : IKustoAgentService
         }
         finally
         {
-            await scope.RevokeAsync().ConfigureAwait(false);
-            foreach (KustoAgentSkillsProvider provider in skillProviders)
-            {
-                provider.Dispose();
-            }
-
-            if (releaseRun is not null)
-            {
-                await releaseRun(request.RunId).ConfigureAwait(false);
-            }
+            await CleanupRunAsync(scope, skillProviders, request.RunId).ConfigureAwait(false);
         }
 
         void Report(string phase, string message) => progress?.Report(new KustoAgentActivity(request.RunId, phase, message, clock.GetUtcNow()));
@@ -206,7 +199,8 @@ public sealed class KustoAgentService : IKustoAgentService
 
     private static Func<string, string, CancellationToken, Task<string>>? CreateInteractiveContext(
         Func<string, string, CancellationToken, Task<string>>? clientTools,
-        KustoAgentDeadline deadline) => clientTools is null ? null
+        KustoAgentDeadline deadline) => clientTools is null
+            ? null
             : (action, parameters, token) => action is "conversation.ask" or "conversation.time"
                 ? AskWithDeadlineAsync(clientTools, deadline, action, parameters, token)
                 : clientTools(action, parameters, token);
@@ -307,6 +301,20 @@ public sealed class KustoAgentService : IKustoAgentService
 
     private Action<string, AIFunctionArguments> CreateToolProgress(KustoAgentRunRequest request, IProgress<KustoAgentActivity>? progress) =>
         (name, arguments) => ReportToolProgress(request, progress, name, arguments);
+
+    private async Task CleanupRunAsync(KustoAgentToolScope scope, List<KustoAgentSkillsProvider> skillProviders, Guid runId)
+    {
+        await scope.RevokeAsync().ConfigureAwait(false);
+        foreach (KustoAgentSkillsProvider provider in skillProviders)
+        {
+            provider.Dispose();
+        }
+
+        if (releaseRun is not null)
+        {
+            await releaseRun(runId).ConfigureAwait(false);
+        }
+    }
 
     private void ReportToolProgress(KustoAgentRunRequest request, IProgress<KustoAgentActivity>? progress, string name, AIFunctionArguments arguments)
     {
@@ -447,7 +455,8 @@ public sealed class KustoAgentService : IKustoAgentService
             progress,
             scope,
             cancellationToken).ConfigureAwait(false);
-        return accepted is not null ? (accepted.Value, report)
+        return accepted is not null
+            ? (accepted.Value, report)
             : (false, "Independent verification did not submit a decision. Retain the requested outputs as incomplete rather than claiming success.");
     }
 

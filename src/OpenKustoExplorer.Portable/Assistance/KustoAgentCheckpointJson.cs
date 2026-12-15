@@ -34,7 +34,8 @@ public static class KustoAgentCheckpointJson
             writer.WriteEndObject();
         }
 
-        return bytes.Length <= 72 * 1024 * 1024 ? bytes.ToArray()
+        return bytes.Length <= 72 * 1024 * 1024
+            ? bytes.ToArray()
             : throw new InvalidDataException("The approved run checkpoint exceeds its storage limit.");
     }
 

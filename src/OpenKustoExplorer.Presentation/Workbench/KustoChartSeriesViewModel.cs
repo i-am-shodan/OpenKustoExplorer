@@ -51,7 +51,11 @@ public sealed class KustoChartSeriesViewModel : ObservableObject
     /// </summary>
     public bool IsVisible
     {
-        get => isVisible;
+        get
+        {
+            return isVisible;
+        }
+
         set
         {
             if (SetProperty(ref isVisible, value))

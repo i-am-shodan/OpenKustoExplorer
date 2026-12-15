@@ -114,26 +114,8 @@ public static partial class BrowserPerformanceExports
                 BrowserPerformanceFixture.GetLargeResultQueryText(resultQueryIndex));
         }
 
-        if (string.Equals(action, "query-document", StringComparison.Ordinal))
-        {
-            return currentWorkbench.FocusPerformanceDocument(
-                BrowserPerformanceFixture.GetDefaultDocumentId());
-        }
-
-        if (string.Equals(action, "next-large-editor", StringComparison.Ordinal))
-        {
-            IReadOnlyList<Guid> documentIds = BrowserPerformanceFixture.GetLargeDocumentIds();
-            largeDocumentIndex = (largeDocumentIndex + 1) % documentIds.Count;
-            return currentWorkbench.FocusPerformanceDocument(documentIds[largeDocumentIndex]);
-        }
-
-        if (string.Equals(action, "large-editor", StringComparison.Ordinal))
-        {
-            largeDocumentIndex = 0;
-            return currentWorkbench.FocusPerformanceDocument(BrowserPerformanceFixture.GetLargeDocumentId());
-        }
-
-        return currentWorkbench.InvokeShardFixture(action)
+        return InvokeDocumentAction(currentWorkbench, action)
+            ?? currentWorkbench.InvokeShardFixture(action)
             ?? currentWorkbench.InvokeVisualizationFixture(action)
             ?? InvokeTargetAction(currentWorkbench, action)
             ?? currentWorkbench.FocusPerformanceTarget(action);
@@ -152,6 +134,24 @@ public static partial class BrowserPerformanceExports
         fixture = performanceFixture;
         largeDocumentIndex = 0;
         resultQueryIndex = 0;
+    }
+
+    private static bool? InvokeDocumentAction(WorkbenchView currentWorkbench, string action)
+    {
+        switch (action)
+        {
+            case "query-document":
+                return currentWorkbench.FocusPerformanceDocument(BrowserPerformanceFixture.GetDefaultDocumentId());
+            case "next-large-editor":
+                IReadOnlyList<Guid> documentIds = BrowserPerformanceFixture.GetLargeDocumentIds();
+                largeDocumentIndex = (largeDocumentIndex + 1) % documentIds.Count;
+                return currentWorkbench.FocusPerformanceDocument(documentIds[largeDocumentIndex]);
+            case "large-editor":
+                largeDocumentIndex = 0;
+                return currentWorkbench.FocusPerformanceDocument(BrowserPerformanceFixture.GetLargeDocumentId());
+            default:
+                return null;
+        }
     }
 
     private static bool? InvokeTargetAction(WorkbenchView currentWorkbench, string action)
@@ -314,20 +314,29 @@ public static partial class BrowserPerformanceExports
 
     private static bool InvokeAgentQueryControl(WorkbenchView view, MainWindowViewModel model, string action)
     {
-        if (action == "agent-query-ready")
+        return action switch
         {
-            return !model.Agent.IsRunning && model.Agent.StatusText == "Completed" && model.Agent.Queries.Count == 1
-                && !model.Agent.HasPendingQuestion && model.Agent.Evidence.Count == 0 && model.SelectedDocument?.Id == agentDocumentId;
-        }
+            "agent-query-ready" => IsAgentQueryReady(model),
+            "agent-query-opened" => IsAgentQueryOpened(model),
+            _ => FocusAgentQueryControl(view, action == "agent-query-open" ? "Open agent query in new tab" : "Agent KQL proposal"),
+        };
+    }
 
-        if (action == "agent-query-opened")
-        {
-            return model.Agent.Queries.Count == 1 && model.SelectedDocument?.Id != agentDocumentId
-                && model.QueryText == model.Agent.Queries[0].QueryText && Equals(model.SelectedDocument?.Target, model.Agent.Queries[0].Target)
-                && !model.HasResultTable;
-        }
+    private static bool IsAgentQueryReady(MainWindowViewModel model) => !model.Agent.IsRunning
+        && model.Agent.StatusText == "Completed"
+        && model.Agent.Queries.Count == 1
+        && !model.Agent.HasPendingQuestion
+        && model.Agent.Evidence.Count == 0
+        && model.SelectedDocument?.Id == agentDocumentId;
 
-        string name = action == "agent-query-open" ? "Open agent query in new tab" : "Agent KQL proposal";
+    private static bool IsAgentQueryOpened(MainWindowViewModel model) => model.Agent.Queries.Count == 1
+        && model.SelectedDocument?.Id != agentDocumentId
+        && model.QueryText == model.Agent.Queries[0].QueryText
+        && Equals(model.SelectedDocument?.Target, model.Agent.Queries[0].Target)
+        && !model.HasResultTable;
+
+    private static bool FocusAgentQueryControl(WorkbenchView view, string name)
+    {
         Control? control = view.GetVisualDescendants().OfType<Control>().FirstOrDefault(candidate => AutomationProperties.GetName(candidate) == name);
         control?.BringIntoView();
         return control?.IsEffectivelyVisible == true && control.Focus();

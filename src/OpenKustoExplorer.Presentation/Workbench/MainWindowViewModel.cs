@@ -309,23 +309,16 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
                 nameof(graphStore));
         Graph = new GraphModeViewModel(graphStore, graphQueryService, graphLayoutService);
         Graph.PropertyChanged += OnGraphPropertyChanged;
-        Recording = recordedSessionStore is null
-            || predicateInterestExtractor is null
-            || recordedRelationExtractor is null
-            || recordedChainSearcher is null
-            || recordedRelationPlanner is null
-            || recordedChainGenerator is null
-                ? new KustoRecordingWorkspaceViewModel()
-                : new KustoRecordingWorkspaceViewModel(
-                    recordedSessionStore,
-                    predicateInterestExtractor,
-                    recordedRelationExtractor,
-                    recordedChainSearcher,
-                    recordedRelationPlanner,
-                    recordedChainGenerator,
-                    this.timeProvider,
-                    recordedSessionArchiveService,
-                    this.performanceSink);
+        Recording = CreateRecordingWorkspace(
+            recordedSessionStore,
+            predicateInterestExtractor,
+            recordedRelationExtractor,
+            recordedChainSearcher,
+            recordedRelationPlanner,
+            recordedChainGenerator,
+            this.timeProvider,
+            recordedSessionArchiveService,
+            this.performanceSink);
         Recording.SetWorkspaceActive(isActive: false);
         Recording.ActiveInterestsChanged += OnRecordingActiveInterestsChanged;
         AutomationNotifications = new KustoAutomationNotificationEditorViewModel(
@@ -645,7 +638,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>Gets or sets the selected assistant mode without changing conversational consent.</summary>
     public int AssistantModeIndex
     {
-        get => assistantModeIndex;
+        get
+        {
+            return assistantModeIndex;
+        }
+
         set
         {
             if (value is < 0 or > 1)
@@ -686,7 +683,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool IsCopilotPanelOpen
     {
-        get => isCopilotPanelOpen;
+        get
+        {
+            return isCopilotPanelOpen;
+        }
+
         set
         {
             if (SetProperty(ref isCopilotPanelOpen, value))
@@ -849,7 +850,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string ResultSearchText
     {
-        get => resultSearchText;
+        get
+        {
+            return resultSearchText;
+        }
+
         set
         {
             value ??= string.Empty;
@@ -962,7 +967,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public KustoVisualizationViewModel? Visualization
     {
-        get => visualization;
+        get
+        {
+            return visualization;
+        }
+
         private set
         {
             if (SetProperty(ref visualization, value))
@@ -1304,7 +1313,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public KustoDocumentViewModel? SelectedDocument
     {
-        get => selectedDocument;
+        get
+        {
+            return selectedDocument;
+        }
+
         set
         {
             if (ReferenceEquals(selectedDocument, value))
@@ -1359,7 +1372,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public KustoAutomationViewModel? SelectedAutomation
     {
-        get => selectedAutomation;
+        get
+        {
+            return selectedAutomation;
+        }
+
         set
         {
             if (SetProperty(ref selectedAutomation, value))
@@ -1461,7 +1478,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public KustoWorkbenchMode WorkbenchMode
     {
-        get => workbenchMode;
+        get
+        {
+            return workbenchMode;
+        }
+
         private set
         {
             using KustoPerformanceTrace.OperationScope measurement = KustoPerformanceTrace.Measure(
@@ -1494,7 +1515,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool IsShardQueryOpen
     {
-        get => isShardQueryOpen;
+        get
+        {
+            return isShardQueryOpen;
+        }
+
         private set
         {
             if (SetProperty(ref isShardQueryOpen, value))
@@ -1514,7 +1539,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string ShardQueryErrorText
     {
-        get => shardQueryErrorText;
+        get
+        {
+            return shardQueryErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref shardQueryErrorText, value))
@@ -1636,7 +1665,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string IngestCommandErrorText
     {
-        get => ingestCommandErrorText;
+        get
+        {
+            return ingestCommandErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref ingestCommandErrorText, value))
@@ -1680,7 +1713,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string RenameAutomationName
     {
-        get => renameAutomationName;
+        get
+        {
+            return renameAutomationName;
+        }
+
         set
         {
             if (SetProperty(ref renameAutomationName, value))
@@ -1696,7 +1733,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string RenameAutomationErrorText
     {
-        get => renameAutomationErrorText;
+        get
+        {
+            return renameAutomationErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref renameAutomationErrorText, value))
@@ -1722,7 +1763,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string AutomationName
     {
-        get => automationName;
+        get
+        {
+            return automationName;
+        }
+
         set
         {
             if (SetProperty(ref automationName, value))
@@ -1792,7 +1837,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string AutomationScheduleErrorText
     {
-        get => automationScheduleErrorText;
+        get
+        {
+            return automationScheduleErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref automationScheduleErrorText, value))
@@ -1835,7 +1884,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string QueryText
     {
-        get => SelectedDocument?.Text ?? string.Empty;
+        get
+        {
+            return SelectedDocument?.Text ?? string.Empty;
+        }
+
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -1853,7 +1906,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public int CaretPosition
     {
-        get => SelectedDocument?.CaretPosition ?? 0;
+        get
+        {
+            return SelectedDocument?.CaretPosition ?? 0;
+        }
+
         set
         {
             if (SelectedDocument is not null && SelectedDocument.CaretPosition != value)
@@ -1877,7 +1934,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public object? SelectedExplorerItem
     {
-        get => selectedExplorerItem;
+        get
+        {
+            return selectedExplorerItem;
+        }
+
         set
         {
             if (SetProperty(ref selectedExplorerItem, value))
@@ -1922,7 +1983,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string DeleteLocalItemErrorText
     {
-        get => deleteLocalItemErrorText;
+        get
+        {
+            return deleteLocalItemErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref deleteLocalItemErrorText, value))
@@ -1942,7 +2007,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string NewClusterAddress
     {
-        get => newClusterAddress;
+        get
+        {
+            return newClusterAddress;
+        }
+
         set
         {
             if (SetProperty(ref newClusterAddress, value))
@@ -1976,7 +2045,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string AddClusterErrorText
     {
-        get => addClusterErrorText;
+        get
+        {
+            return addClusterErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref addClusterErrorText, value))
@@ -2000,7 +2073,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool IsAddingCluster
     {
-        get => isAddingCluster;
+        get
+        {
+            return isAddingCluster;
+        }
+
         private set
         {
             if (SetProperty(ref isAddingCluster, value))
@@ -2016,7 +2093,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool IsImportingConnections
     {
-        get => isImportingConnections;
+        get
+        {
+            return isImportingConnections;
+        }
+
         private set
         {
             if (SetProperty(ref isImportingConnections, value))
@@ -2059,7 +2140,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public KustoConditionalFormatOperator ConditionalRuleComparison
     {
-        get => conditionalRuleComparison;
+        get
+        {
+            return conditionalRuleComparison;
+        }
+
         set
         {
             if (SetProperty(ref conditionalRuleComparison, value))
@@ -2115,7 +2200,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string ConditionalFormattingErrorText
     {
-        get => conditionalFormattingErrorText;
+        get
+        {
+            return conditionalFormattingErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref conditionalFormattingErrorText, value))
@@ -2153,7 +2242,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string RenameTabTitle
     {
-        get => renameTabTitle;
+        get
+        {
+            return renameTabTitle;
+        }
+
         set
         {
             if (SetProperty(ref renameTabTitle, value))
@@ -2192,7 +2285,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool IsEditingClusterConnection
     {
-        get => isEditingClusterConnection;
+        get
+        {
+            return isEditingClusterConnection;
+        }
+
         private set
         {
             if (SetProperty(ref isEditingClusterConnection, value))
@@ -2214,7 +2311,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string OrganizeClusterDisplayName
     {
-        get => organizeClusterDisplayName;
+        get
+        {
+            return organizeClusterDisplayName;
+        }
+
         set
         {
             if (SetProperty(ref organizeClusterDisplayName, value))
@@ -2229,7 +2330,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string OrganizeClusterAddress
     {
-        get => organizeClusterAddress;
+        get
+        {
+            return organizeClusterAddress;
+        }
+
         set
         {
             if (SetProperty(ref organizeClusterAddress, value))
@@ -2251,7 +2356,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>Gets the latest connection-properties validation error.</summary>
     public string OrganizeClusterErrorText
     {
-        get => organizeClusterErrorText;
+        get
+        {
+            return organizeClusterErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref organizeClusterErrorText, value))
@@ -2297,7 +2406,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string SchemaFilterText
     {
-        get => schemaFilterText;
+        get
+        {
+            return schemaFilterText;
+        }
+
         set
         {
             if (SetProperty(ref schemaFilterText, value))
@@ -2317,7 +2430,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool IsRunningQuery
     {
-        get => isRunningQuery;
+        get
+        {
+            return isRunningQuery;
+        }
+
         private set
         {
             if (SetProperty(ref isRunningQuery, value))
@@ -2419,7 +2536,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string QueryErrorText
     {
-        get => queryErrorText;
+        get
+        {
+            return queryErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref queryErrorText, value))
@@ -2437,7 +2558,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public KustoQueryErrorHighlight? QueryErrorHighlight
     {
-        get => queryErrorHighlight;
+        get
+        {
+            return queryErrorHighlight;
+        }
+
         private set
         {
             if (SetProperty(ref queryErrorHighlight, value))
@@ -2472,7 +2597,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public KustoResultCellViewModel? InspectedResultCell
     {
-        get => inspectedResultCell;
+        get
+        {
+            return inspectedResultCell;
+        }
+
         private set
         {
             if (SetProperty(ref inspectedResultCell, value))
@@ -2530,7 +2659,11 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public string PersistenceErrorText
     {
-        get => persistenceErrorText;
+        get
+        {
+            return persistenceErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref persistenceErrorText, value))
@@ -3181,6 +3314,36 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             schema.AppendLine(line);
             tableCount++;
         }
+    }
+
+    private static KustoRecordingWorkspaceViewModel CreateRecordingWorkspace(
+        IKustoRecordedSessionStore? recordedSessionStore,
+        IKustoPredicateInterestExtractor? predicateInterestExtractor,
+        IKustoRecordedRelationExtractor? recordedRelationExtractor,
+        IKustoRecordedChainSearcher? recordedChainSearcher,
+        IKustoRecordedRelationPlanner? recordedRelationPlanner,
+        IKustoRecordedChainQueryGenerator? recordedChainGenerator,
+        TimeProvider timeProvider,
+        IKustoRecordedSessionArchiveService? recordedSessionArchiveService,
+        IWorkbenchPerformanceSink performanceSink)
+    {
+        return recordedSessionStore is null
+            || predicateInterestExtractor is null
+            || recordedRelationExtractor is null
+            || recordedChainSearcher is null
+            || recordedRelationPlanner is null
+            || recordedChainGenerator is null
+                ? new KustoRecordingWorkspaceViewModel()
+                : new KustoRecordingWorkspaceViewModel(
+                    recordedSessionStore,
+                    predicateInterestExtractor,
+                    recordedRelationExtractor,
+                    recordedChainSearcher,
+                    recordedRelationPlanner,
+                    recordedChainGenerator,
+                    timeProvider,
+                    recordedSessionArchiveService,
+                    performanceSink);
     }
 
     private static KustoDatabaseSchema CreateSampleDatabaseSchema()
@@ -3997,35 +4160,35 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private KustoDatabaseSchema GetCopilotValidationSchema(KustoCopilotContext context)
     {
-        Uri? clusterUri = null;
-        string? databaseName = null;
+        return context.ScopeKind switch
+        {
+            KustoCopilotScopeKind.Query => GetQueryValidationSchema(context.DocumentId),
+            KustoCopilotScopeKind.Automation => GetAutomationValidationSchema(context.DocumentId),
+            KustoCopilotScopeKind.RecordedSession when context.RecordedSessionScope?.DatabaseSchema is KustoDatabaseSchema recordedSchema => recordedSchema,
+            _ => GetValidationSchema(null, null),
+        };
+    }
 
-        if (context.ScopeKind == KustoCopilotScopeKind.Query)
-        {
-            KustoDocumentViewModel? document = Documents.FirstOrDefault(document => document.Id == context.DocumentId);
-            KustoDataSourceTarget? target = document?.Target;
-            return ResolveDatabase(target)?.Schema ?? new KustoDatabaseSchema(
-                target?.ClusterName ?? "local",
-                target?.DatabaseName ?? "NoDatabase",
-                []);
-        }
-        else if (context.ScopeKind == KustoCopilotScopeKind.Automation)
-        {
-            KustoAutomationViewModel? automation = Automations.FirstOrDefault(
-                automation => automation.Id == context.DocumentId);
-            clusterUri = automation?.ClusterUri;
-            databaseName = automation?.DatabaseName;
-        }
-        else if (context.ScopeKind == KustoCopilotScopeKind.RecordedSession
-            && context.RecordedSessionScope?.DatabaseSchema is KustoDatabaseSchema recordedSchema)
-        {
-            return recordedSchema;
-        }
+    private KustoDatabaseSchema GetQueryValidationSchema(Guid documentId)
+    {
+        KustoDataSourceTarget? target = Documents.FirstOrDefault(document => document.Id == documentId)?.Target;
+        return ResolveDatabase(target)?.Schema ?? new KustoDatabaseSchema(
+            target?.ClusterName ?? "local",
+            target?.DatabaseName ?? "NoDatabase",
+            []);
+    }
 
-        KustoDatabaseViewModel? database = ResolveDatabase(clusterUri, databaseName);
-        string clusterName = clusterUri?.Host ?? "local";
+    private KustoDatabaseSchema GetAutomationValidationSchema(Guid automationId)
+    {
+        KustoAutomationViewModel? automation = Automations.FirstOrDefault(item => item.Id == automationId);
+        return GetValidationSchema(automation?.ClusterUri, automation?.DatabaseName);
+    }
+
+    private KustoDatabaseSchema GetValidationSchema(Uri? clusterUri, string? databaseName)
+    {
         string resolvedDatabaseName = string.IsNullOrWhiteSpace(databaseName) ? "NoDatabase" : databaseName;
-        return database?.Schema ?? new KustoDatabaseSchema(clusterName, resolvedDatabaseName, []);
+        return ResolveDatabase(clusterUri, databaseName)?.Schema
+            ?? new KustoDatabaseSchema(clusterUri?.Host ?? "local", resolvedDatabaseName, []);
     }
 
     private KustoAgentWorkspaceTab[] CaptureAgentWorkspace()
@@ -4057,7 +4220,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             return null;
         }
 
-        return executedCluster is null ? KustoDataSourceTarget.CreateLocalhost(executedDatabase)
+        return executedCluster is null
+            ? KustoDataSourceTarget.CreateLocalhost(executedDatabase)
             : KustoDataSourceTarget.CreateAdx(executedCluster, executedDatabase);
     }
 

@@ -43,7 +43,11 @@ public sealed class KustoAgentHistoryViewModel : ObservableObject, IDisposable
     /// <summary>Gets or sets the selected summary; selection alone loads or executes nothing.</summary>
     public KustoAgentRunSummary? Selected
     {
-        get => selected;
+        get
+        {
+            return selected;
+        }
+
         set
         {
             if (SetProperty(ref selected, value))
@@ -56,9 +60,11 @@ public sealed class KustoAgentHistoryViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Gets the public report and scope/budget preview, not hidden SDK reasoning.</summary>
-    public string Preview => loaded is null ? string.Empty : $"{loaded.Request.Goal}\n{loaded.Request.ProviderKind}/{loaded.Request.Model}\n"
-        + $"UTC {loaded.Request.Grant.StartUtc:O} to {loaded.Request.Grant.EndUtc:O}; remaining active time {loaded.RemainingActiveTime}; query reservations {loaded.QueryReservations}.\n\n"
-        + loaded.Result.Report;
+    public string Preview => loaded is null
+        ? string.Empty
+        : $"{loaded.Request.Goal}\n{loaded.Request.ProviderKind}/{loaded.Request.Model}\n"
+          + $"UTC {loaded.Request.Grant.StartUtc:O} to {loaded.Request.Grant.EndUtc:O}; remaining active time {loaded.RemainingActiveTime}; query reservations {loaded.QueryReservations}.\n\n"
+          + loaded.Result.Report;
 
     /// <summary>Gets a value indicating whether a history action is active.</summary>
     public bool IsBusy { get => isBusy; private set => SetProperty(ref isBusy, value); }

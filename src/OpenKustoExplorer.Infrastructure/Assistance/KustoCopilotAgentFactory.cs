@@ -83,10 +83,7 @@ internal static class KustoCopilotAgentFactory
             McpServers = new Dictionary<string, McpServerConfig>(StringComparer.Ordinal),
             Model = model,
             OnPermissionRequest = (request, _) => Task.FromResult(
-                request is PermissionRequestCustomTool custom
-                    && scope.IsApproved(custom.ToolName)
-                    && guarded.Any(function => string.Equals(function.Name, custom.ToolName, StringComparison.Ordinal)
-                        && function.GetService<ApprovalRequiredAIFunction>() is null)
+                IsIndependentlyApproved(request, scope, guarded)
                     ? PermissionDecision.ApproveOnce()
                     : PermissionDecision.Reject("Only independently approved OKE agent tools are available.")),
             SkipCustomInstructions = true,
@@ -94,5 +91,11 @@ internal static class KustoCopilotAgentFactory
             Tools = guarded.Cast<AIFunctionDeclaration>().ToArray(),
         };
     }
+
+    private static bool IsIndependentlyApproved(PermissionRequest request, KustoAgentToolScope scope, IReadOnlyList<AIFunction> guarded) =>
+        request is PermissionRequestCustomTool custom
+        && scope.IsApproved(custom.ToolName)
+        && guarded.Any(function => string.Equals(function.Name, custom.ToolName, StringComparison.Ordinal)
+            && function.GetService<ApprovalRequiredAIFunction>() is null);
 }
 #pragma warning restore GHCP001

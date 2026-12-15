@@ -162,7 +162,8 @@ internal sealed class KustoAgentRecoverySession : IDisposable
 
     private static string DescribeResume(KustoAgentRunCheckpoint checkpoint) => $"Resume retained run {checkpoint.Request.RunId:D} in fresh isolated provider sessions? No uncertain action is replayed.\n"
         + $"Original provider/model: {checkpoint.Request.ProviderKind}/{checkpoint.Request.Model}. Remaining active time: {checkpoint.RemainingActiveTime}. Query reservations used: {checkpoint.QueryReservations}/{checkpoint.Request.Grant.MaximumQueries}.\n"
-        + (checkpoint.Request.Grant.TimeWindowApproved ? $"Original UTC: {checkpoint.Request.Grant.StartUtc:O} to {checkpoint.Request.Grant.EndUtc:O}.\n"
+        + (checkpoint.Request.Grant.TimeWindowApproved
+            ? $"Original UTC: {checkpoint.Request.Grant.StartUtc:O} to {checkpoint.Request.Grant.EndUtc:O}.\n"
             : "No execution period was selected; metadata and query authoring do not authorize execution.\n")
         + $"Autonomous queries: {checkpoint.Request.Grant.AutonomousQueries}; original result sharing: {checkpoint.Request.Grant.ShareResults}.\n"
         + "Current local tab/graph context requires the current explicit sharing selections and may be unavailable. Retained result evidence is sensitive.\n\n"

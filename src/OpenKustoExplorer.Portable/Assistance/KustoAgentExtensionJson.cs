@@ -96,7 +96,8 @@ public static class KustoAgentExtensionJson
     private static JsonDocument Parse(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
-        return json.Length <= 8 * 1024 * 1024 ? JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 })
+        return json.Length <= 8 * 1024 * 1024
+            ? JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 })
             : throw new InvalidDataException("The explicit extension payload exceeds its size limit.");
     }
 
@@ -108,7 +109,8 @@ public static class KustoAgentExtensionJson
             action(writer);
         }
 
-        return bytes.Length <= 8 * 1024 * 1024 ? Encoding.UTF8.GetString(bytes.ToArray())
+        return bytes.Length <= 8 * 1024 * 1024
+            ? Encoding.UTF8.GetString(bytes.ToArray())
             : throw new InvalidDataException("The extension payload exceeds its limit.");
     }
 }

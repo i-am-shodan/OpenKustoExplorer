@@ -79,7 +79,11 @@ public sealed class KustoShardConfigurationViewModel : ObservableObject
     /// <summary>Gets or sets the inclusive UTC start as invariant text.</summary>
     public string StartUtcText
     {
-        get => startUtcText;
+        get
+        {
+            return startUtcText;
+        }
+
         set
         {
             if (SetProperty(ref startUtcText, value ?? string.Empty))
@@ -94,7 +98,11 @@ public sealed class KustoShardConfigurationViewModel : ObservableObject
     /// <summary>Gets or sets the exclusive UTC end as invariant text.</summary>
     public string EndUtcText
     {
-        get => endUtcText;
+        get
+        {
+            return endUtcText;
+        }
+
         set
         {
             if (SetProperty(ref endUtcText, value ?? string.Empty))

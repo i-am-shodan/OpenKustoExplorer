@@ -121,7 +121,8 @@ public static class KustoAssistantProtocol
                 if (!string.IsNullOrWhiteSpace(message))
                 {
                     KustoVisualization? visualization = string.IsNullOrWhiteSpace(query) && string.IsNullOrWhiteSpace(cypher)
-                        ? ReadVisualization(root) : null;
+                        ? ReadVisualization(root)
+                        : null;
                     reply = new KustoCopilotReply(message, query, cypher, visualization);
                 }
             }
@@ -245,7 +246,8 @@ public static class KustoAssistantProtocol
         }
 
         return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double number) && double.IsFinite(number)
-            ? number : throw new JsonException("A visualization bound must be finite.");
+            ? number
+            : throw new JsonException("A visualization bound must be finite.");
     }
 
     private static bool ReadBoolean(JsonElement root, string name, bool fallback)
@@ -256,7 +258,8 @@ public static class KustoAssistantProtocol
         }
 
         return value.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? value.GetBoolean() : throw new JsonException("A visualization flag must be Boolean.");
+            ? value.GetBoolean()
+            : throw new JsonException("A visualization flag must be Boolean.");
     }
 
     private static void WriteVisualization(Utf8JsonWriter writer, KustoVisualization visualization)

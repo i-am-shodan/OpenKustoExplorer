@@ -19,9 +19,9 @@ using static OpenKustoExplorer.Kusto.Gateway.V1.KustoGatewayContracts;
 
 namespace OpenKustoExplorer.Web.Kusto;
 
-/// <summary>
+/// <content>
 /// Maps the authenticated version-one Kusto gateway.
-/// </summary>
+/// </content>
 internal static partial class KustoGatewayEndpoints
 {
     /// <summary>

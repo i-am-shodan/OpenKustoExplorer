@@ -93,6 +93,32 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         ("SyntaxVariableBrush", "#6D4600", "#FFFF00"),
     ];
 
+    private static readonly Dictionary<string, Func<WorkbenchView, MainWindowViewModel, bool>> ShardFixtureActions = new(StringComparer.Ordinal)
+    {
+        ["shard-open"] = OpenShardFixture,
+        ["shard-pending"] = IsShardFixturePending,
+        ["shard-configured"] = IsShardFixtureConfigured,
+        ["shard-update"] = UpdateShardFixture,
+        ["shard-start"] = FocusShardFixtureStart,
+        ["shard-end"] = FocusShardFixtureEnd,
+        ["shard-size"] = FocusShardFixtureSize,
+        ["shard-edited"] = IsShardFixtureEdited,
+    };
+
+    private static readonly Dictionary<string, Func<WorkbenchView, MainWindowViewModel, bool>> VisualizationFixtureActions = new(StringComparer.Ordinal)
+    {
+        ["visualization-open"] = OpenVisualizationFixture,
+        ["visualization-images"] = AreVisualizationFixtureImagesVisible,
+        ["visualization-picker-collapsed"] = IsVisualizationFixturePickerCollapsed,
+        ["visualization-example"] = ShowVisualizationFixtureExample,
+        ["visualization-pivot"] = RenderVisualizationFixturePivot,
+        ["visualization-pivot-ready"] = IsVisualizationFixturePivotReady,
+        ["visualization-add-slice"] = AddVisualizationFixtureSlice,
+        ["visualization-select-group"] = SelectVisualizationFixtureGroupAction,
+        ["visualization-open-example"] = OpenVisualizationFixtureExample,
+        ["visualization-example-ready"] = IsVisualizationFixtureExampleReady,
+    };
+
     private readonly CancellationTokenSource automationCancellationSource = new();
     private readonly ObservableCollection<SignedInUserAvatarViewModel> signedInUsers = [];
     private readonly DispatcherTimer resultColumnFilterCommitTimer;
@@ -530,61 +556,9 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             return null;
         }
 
-        if (DataContext is not MainWindowViewModel model)
-        {
-            return false;
-        }
-
-        switch (action)
-        {
-            case "shard-open":
-                model.QueryText = "RawLogs\n| where FirstConnection >= ago(3d)\n| summarize by Protocol";
-                model.CaretPosition = model.QueryText.Length;
-                model.OpenShardQueryCommand.Execute(null);
-                return model.HasPendingShardQueryRewrite;
-            case "shard-pending":
-                return model.IsShardQueryOpen && model.HasPendingShardQueryRewrite;
-            case "shard-configured":
-                return model.IsShardQueryOpen && model.HasShardQueryConfiguration;
-            case "shard-update":
-                if (model.HasPendingShardQueryRewrite)
-                {
-                    model.ApplyShardQueryRewriteCommand.Execute(null);
-                }
-
-                return model.HasShardQueryConfiguration && model.ShardConfiguration.UseTimeDimension;
-            case "shard-start":
-                return FocusInput("Start UTC", false);
-            case "shard-end":
-                return FocusInput("End UTC (exclusive)", false);
-            case "shard-size":
-                return FocusInput("Interval hours", true);
-            case "shard-edited":
-                return model.ShardConfiguration.StartUtcText == "2026-10-20T00:00:00Z"
-                    && model.ShardConfiguration.EndUtcText == "2026-10-20T06:00:00Z"
-                    && Math.Abs(model.ShardConfiguration.IntervalHours - 2) < 0.001
-                    && model.ShardConfiguration.PreviewText == "3 requests";
-            default:
-                return false;
-        }
-
-        bool FocusInput(string name, bool numeric)
-        {
-            TextBox? input;
-            if (numeric)
-            {
-                input = this.GetVisualDescendants().OfType<NumericUpDown>()
-                    .FirstOrDefault(control => AutomationProperties.GetName(control) == name)?
-                    .GetVisualDescendants().OfType<TextBox>().FirstOrDefault();
-            }
-            else
-            {
-                input = this.GetVisualDescendants().OfType<TextBox>()
-                    .FirstOrDefault(control => AutomationProperties.GetName(control) == name);
-            }
-
-            return input is { IsEffectivelyVisible: true, IsEnabled: true, IsReadOnly: false } && input.Focus();
-        }
+        return DataContext is MainWindowViewModel model
+            && ShardFixtureActions.TryGetValue(action, out Func<WorkbenchView, MainWindowViewModel, bool>? invoke)
+            && invoke(this, model);
     }
 
     /// <summary>Exercises the shared visualization controls for a synthetic Browser smoke session.</summary>
@@ -597,57 +571,9 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             return null;
         }
 
-        if (DataContext is not MainWindowViewModel model)
-        {
-            return false;
-        }
-
-        switch (action)
-        {
-            case "visualization-open":
-                model.SelectedOutputTabIndex = 1;
-                if (!model.VisualizationWorkspace.IsPickerVisible)
-                {
-                    model.VisualizationWorkspace.ChangeVisualizationCommand.Execute(null);
-                }
-
-                return true;
-            case "visualization-images":
-                return this.GetVisualDescendants().OfType<KustoVisualizationPreview>().Count(image => image.Source is not null && image.IsEffectivelyVisible) == 14;
-            case "visualization-picker-collapsed":
-                return !model.VisualizationWorkspace.IsPickerVisible
-                    && this.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Change visualization");
-            case "visualization-example":
-                model.VisualizationWorkspace.SelectedChoice = model.VisualizationWorkspace.Choices.Single(choice => choice.Kind == KustoVisualizationKind.TimePivot);
-                model.VisualizationWorkspace.ShowExample = true;
-                return true;
-            case "visualization-pivot":
-                model.VisualizationWorkspace.ShowExample = false;
-                model.RenderVisualizationCommand.Execute(nameof(KustoVisualizationKind.TimePivot));
-                return true;
-            case "visualization-pivot-ready":
-                return model.Visualization?.TimePivot is { EventCount: > 0 }
-                    && this.GetVisualDescendants().OfType<KustoTimePivotTimeline>().Any(control => control.IsEffectivelyVisible);
-            case "visualization-add-slice":
-                model.Visualization?.TimePivot?.AddSlice("Region");
-                return true;
-            case "visualization-select-group":
-                return SelectVisualizationFixtureGroup(model);
-            case "visualization-open-example":
-                visualizationFixtureDocumentId = model.SelectedDocument?.Id;
-                visualizationFixtureQuery = model.QueryText;
-                visualizationFixtureDocumentCount = model.Documents.Count;
-                model.VisualizationWorkspace.OpenExampleCommand.Execute(null);
-                return true;
-            case "visualization-example-ready":
-                return model.Documents.Count == visualizationFixtureDocumentCount + 1
-                    && model.SelectedDocument?.Id != visualizationFixtureDocumentId
-                    && model.SelectedDocument?.Title == "Time pivot example"
-                    && model.QueryText.Contains("| render timepivot", StringComparison.Ordinal)
-                    && model.Documents.Single(document => document.Id == visualizationFixtureDocumentId).Text == visualizationFixtureQuery;
-            default:
-                return false;
-        }
+        return DataContext is MainWindowViewModel model
+            && VisualizationFixtureActions.TryGetValue(action, out Func<WorkbenchView, MainWindowViewModel, bool>? invoke)
+            && invoke(this, model);
     }
 
     /// <summary>
@@ -1124,6 +1050,117 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
         return control;
     }
+
+    private static bool OpenShardFixture(WorkbenchView view, MainWindowViewModel model)
+    {
+        model.QueryText = "RawLogs\n| where FirstConnection >= ago(3d)\n| summarize by Protocol";
+        model.CaretPosition = model.QueryText.Length;
+        model.OpenShardQueryCommand.Execute(null);
+        return model.HasPendingShardQueryRewrite;
+    }
+
+    private static bool IsShardFixturePending(WorkbenchView view, MainWindowViewModel model)
+        => model.IsShardQueryOpen && model.HasPendingShardQueryRewrite;
+
+    private static bool IsShardFixtureConfigured(WorkbenchView view, MainWindowViewModel model)
+        => model.IsShardQueryOpen && model.HasShardQueryConfiguration;
+
+    private static bool UpdateShardFixture(WorkbenchView view, MainWindowViewModel model)
+    {
+        if (model.HasPendingShardQueryRewrite)
+        {
+            model.ApplyShardQueryRewriteCommand.Execute(null);
+        }
+
+        return model.HasShardQueryConfiguration && model.ShardConfiguration.UseTimeDimension;
+    }
+
+    private static bool IsShardFixtureEdited(WorkbenchView view, MainWindowViewModel model)
+        => model.ShardConfiguration.StartUtcText == "2026-10-20T00:00:00Z"
+            && model.ShardConfiguration.EndUtcText == "2026-10-20T06:00:00Z"
+            && Math.Abs(model.ShardConfiguration.IntervalHours - 2) < 0.001
+            && model.ShardConfiguration.PreviewText == "3 requests";
+
+    private static bool FocusShardFixtureInput(WorkbenchView view, string name, bool numeric)
+    {
+        TextBox? input = numeric
+            ? view.GetVisualDescendants().OfType<NumericUpDown>()
+                .FirstOrDefault(control => AutomationProperties.GetName(control) == name)?
+                .GetVisualDescendants().OfType<TextBox>().FirstOrDefault()
+            : view.GetVisualDescendants().OfType<TextBox>()
+                .FirstOrDefault(control => AutomationProperties.GetName(control) == name);
+        return input is { IsEffectivelyVisible: true, IsEnabled: true, IsReadOnly: false } && input.Focus();
+    }
+
+    private static bool FocusShardFixtureStart(WorkbenchView view, MainWindowViewModel model)
+        => FocusShardFixtureInput(view, "Start UTC", numeric: false);
+
+    private static bool FocusShardFixtureEnd(WorkbenchView view, MainWindowViewModel model)
+        => FocusShardFixtureInput(view, "End UTC (exclusive)", numeric: false);
+
+    private static bool FocusShardFixtureSize(WorkbenchView view, MainWindowViewModel model)
+        => FocusShardFixtureInput(view, "Interval hours", numeric: true);
+
+    private static bool OpenVisualizationFixture(WorkbenchView view, MainWindowViewModel model)
+    {
+        model.SelectedOutputTabIndex = 1;
+        if (!model.VisualizationWorkspace.IsPickerVisible)
+        {
+            model.VisualizationWorkspace.ChangeVisualizationCommand.Execute(null);
+        }
+
+        return true;
+    }
+
+    private static bool AreVisualizationFixtureImagesVisible(WorkbenchView view, MainWindowViewModel model)
+        => view.GetVisualDescendants().OfType<KustoVisualizationPreview>().Count(image => image.Source is not null && image.IsEffectivelyVisible) == 14;
+
+    private static bool IsVisualizationFixturePickerCollapsed(WorkbenchView view, MainWindowViewModel model)
+        => !model.VisualizationWorkspace.IsPickerVisible
+            && view.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Change visualization");
+
+    private static bool ShowVisualizationFixtureExample(WorkbenchView view, MainWindowViewModel model)
+    {
+        model.VisualizationWorkspace.SelectedChoice = model.VisualizationWorkspace.Choices.Single(choice => choice.Kind == KustoVisualizationKind.TimePivot);
+        model.VisualizationWorkspace.ShowExample = true;
+        return true;
+    }
+
+    private static bool RenderVisualizationFixturePivot(WorkbenchView view, MainWindowViewModel model)
+    {
+        model.VisualizationWorkspace.ShowExample = false;
+        model.RenderVisualizationCommand.Execute(nameof(KustoVisualizationKind.TimePivot));
+        return true;
+    }
+
+    private static bool IsVisualizationFixturePivotReady(WorkbenchView view, MainWindowViewModel model)
+        => model.Visualization?.TimePivot is { EventCount: > 0 }
+            && view.GetVisualDescendants().OfType<KustoTimePivotTimeline>().Any(control => control.IsEffectivelyVisible);
+
+    private static bool AddVisualizationFixtureSlice(WorkbenchView view, MainWindowViewModel model)
+    {
+        model.Visualization?.TimePivot?.AddSlice("Region");
+        return true;
+    }
+
+    private static bool SelectVisualizationFixtureGroupAction(WorkbenchView view, MainWindowViewModel model)
+        => SelectVisualizationFixtureGroup(model);
+
+    private static bool OpenVisualizationFixtureExample(WorkbenchView view, MainWindowViewModel model)
+    {
+        view.visualizationFixtureDocumentId = model.SelectedDocument?.Id;
+        view.visualizationFixtureQuery = model.QueryText;
+        view.visualizationFixtureDocumentCount = model.Documents.Count;
+        model.VisualizationWorkspace.OpenExampleCommand.Execute(null);
+        return true;
+    }
+
+    private static bool IsVisualizationFixtureExampleReady(WorkbenchView view, MainWindowViewModel model)
+        => model.Documents.Count == view.visualizationFixtureDocumentCount + 1
+            && model.SelectedDocument?.Id != view.visualizationFixtureDocumentId
+            && model.SelectedDocument?.Title == "Time pivot example"
+            && model.QueryText.Contains("| render timepivot", StringComparison.Ordinal)
+            && model.Documents.Single(document => document.Id == view.visualizationFixtureDocumentId).Text == view.visualizationFixtureQuery;
 
     private static bool ShouldOverlayCopilot(double width)
     {
@@ -3553,7 +3590,8 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
     private List<Control> GetFocusRegions()
     {
-        List<Control> focusRegions = [.. new Control?[]
+        List<Control> focusRegions = [
+            .. new Control?[]
         {
             newQueryButton,
             connectionsButton,
@@ -3563,7 +3601,8 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             documentTabsToggleButton,
             queryToolbarToggleButton,
             copilotExpandButton,
-        }.OfType<Control>()];
+        }.OfType<Control>(),
+        ];
 
         if (DataContext is MainWindowViewModel { IsGraphView: true })
         {

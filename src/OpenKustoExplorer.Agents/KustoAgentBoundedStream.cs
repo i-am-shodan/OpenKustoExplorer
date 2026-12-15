@@ -1,6 +1,8 @@
 namespace OpenKustoExplorer.Agents;
 
 /// <summary>Bounds bytes before SDK protocol or JSON materialization; it does not parse or reinterpret them.</summary>
+/// <param name="inner">The stream whose bytes are bounded.</param>
+/// <param name="maximumBytes">The maximum number of bytes that may be read.</param>
 internal sealed class KustoAgentBoundedStream(Stream inner, long maximumBytes) : Stream
 {
     private long consumed;

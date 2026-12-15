@@ -203,7 +203,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public KustoCopilotModel SelectedModel
     {
-        get => selectedModel;
+        get
+        {
+            return selectedModel;
+        }
+
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -221,7 +225,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool ShareResultData
     {
-        get => shareResultData;
+        get
+        {
+            return shareResultData;
+        }
+
         set
         {
             bool allowedValue = value && supportsResultDataSharing;
@@ -243,7 +251,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool ShareGraphData
     {
-        get => shareGraphData;
+        get
+        {
+            return shareGraphData;
+        }
+
         set
         {
             if (SetProperty(ref shareGraphData, value))
@@ -258,7 +270,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool ShareSchema
     {
-        get => shareSchema;
+        get
+        {
+            return shareSchema;
+        }
+
         set
         {
             if (SetProperty(ref shareSchema, value))
@@ -275,7 +291,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool ShareTabContent
     {
-        get => shareTabContent;
+        get
+        {
+            return shareTabContent;
+        }
+
         set
         {
             if (SetProperty(ref shareTabContent, value))
@@ -292,7 +312,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool EnableMicrosoftLearnMcp
     {
-        get => enableMicrosoftLearnMcp;
+        get
+        {
+            return enableMicrosoftLearnMcp;
+        }
+
         set
         {
             if (SetProperty(ref enableMicrosoftLearnMcp, value))
@@ -307,7 +331,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool EnableAzureMcp
     {
-        get => enableAzureMcp;
+        get
+        {
+            return enableAzureMcp;
+        }
+
         set
         {
             bool allowedValue = value && CanEnableAzureMcp;
@@ -328,7 +356,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public string Prompt
     {
-        get => prompt;
+        get
+        {
+            return prompt;
+        }
+
         set
         {
             if (SetProperty(ref prompt, value))
@@ -355,7 +387,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool IsBusy
     {
-        get => isBusy;
+        get
+        {
+            return isBusy;
+        }
+
         private set
         {
             if (SetProperty(ref isBusy, value))
@@ -374,7 +410,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool IsLoadingModels
     {
-        get => isLoadingModels;
+        get
+        {
+            return isLoadingModels;
+        }
+
         private set
         {
             if (SetProperty(ref isLoadingModels, value))
@@ -395,7 +435,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool IsSignedIn
     {
-        get => isSignedIn;
+        get
+        {
+            return isSignedIn;
+        }
+
         private set
         {
             if (SetProperty(ref isSignedIn, value))
@@ -415,7 +459,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public string ProposedQuery
     {
-        get => proposedQuery;
+        get
+        {
+            return proposedQuery;
+        }
+
         private set
         {
             if (SetProperty(ref proposedQuery, value))
@@ -461,7 +509,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public string ProposedCypher
     {
-        get => proposedCypher;
+        get
+        {
+            return proposedCypher;
+        }
+
         private set
         {
             if (SetProperty(ref proposedCypher, value))

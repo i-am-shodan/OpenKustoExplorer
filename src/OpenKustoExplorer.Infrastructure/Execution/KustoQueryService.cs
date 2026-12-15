@@ -367,8 +367,8 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
                 ReadOnlySpan<byte> profilePhoto = signedInUsers.TryGetValue(
                     accountId,
                     out KustoSignedInUser? existingUser)
-                    ? existingUser.ProfilePhoto.Span
-                    : [];
+                        ? existingUser.ProfilePhoto.Span
+                        : [];
                 signedInUsers[accountId] = new KustoSignedInUser(
                     accountId,
                     displayName,

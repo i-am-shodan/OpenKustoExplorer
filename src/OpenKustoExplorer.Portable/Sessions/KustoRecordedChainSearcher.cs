@@ -791,25 +791,25 @@ public sealed class KustoRecordedChainSearcher : IKustoRecordedChainSearcher
     {
         internal static readonly OccurrenceComparer Instance = new();
 
-        public int Compare(Occurrence? left, Occurrence? right)
+        public int Compare(Occurrence? x, Occurrence? y)
         {
-            if (ReferenceEquals(left, right))
+            if (ReferenceEquals(x, y))
             {
                 return 0;
             }
 
-            if (left is null)
+            if (x is null)
             {
                 return -1;
             }
 
-            if (right is null)
+            if (y is null)
             {
                 return 1;
             }
 
-            int comparison = left.Sequence.CompareTo(right.Sequence);
-            return comparison != 0 ? comparison : left.Coordinate.CompareTo(right.Coordinate);
+            int comparison = x.Sequence.CompareTo(y.Sequence);
+            return comparison != 0 ? comparison : x.Coordinate.CompareTo(y.Coordinate);
         }
     }
 }

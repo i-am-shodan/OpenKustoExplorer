@@ -281,8 +281,8 @@ internal static class KustoCompletionRanker
             or CompletionKind.Parameter
             or CompletionKind.Column
             or CompletionKind.LocalFunction
-            ? 45
-            : 12;
+                ? 45
+                : 12;
 
         return boundedOccurrences * occurrenceWeight;
     }

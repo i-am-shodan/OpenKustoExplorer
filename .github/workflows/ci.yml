@@ -21,7 +21,7 @@ jobs:
       - name: Install .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.402
+          dotnet-version: 10.0.405
 
       - name: Restore WebAssembly workload
         run: dotnet workload restore src/OpenKustoExplorer.Browser/OpenKustoExplorer.Browser.csproj
@@ -41,7 +41,7 @@ jobs:
       - name: Install .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.402
+          dotnet-version: 10.0.405
 
       - name: Install Node.js
         uses: actions/setup-node@v7
@@ -150,7 +150,7 @@ jobs:
       - name: Install .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.402
+          dotnet-version: 10.0.405
 
       - name: Install Linux Native AOT prerequisites
         if: runner.os == 'Linux'
@@ -629,7 +629,8 @@ jobs:
 
   browser-smoke:
     name: Browser runtime smoke
-    runs-on: ubuntu-latest
+    # Playwright 1.55.1 does not support the Ubuntu 26.04 image now used by ubuntu-latest.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Check out repository
@@ -638,7 +639,7 @@ jobs:
       - name: Install .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.402
+          dotnet-version: 10.0.405
 
       - name: Install Node.js
         uses: actions/setup-node@v7
@@ -701,7 +702,7 @@ jobs:
       - name: Install .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.402
+          dotnet-version: 10.0.405
 
       - name: Install Node.js
         uses: actions/setup-node@v7

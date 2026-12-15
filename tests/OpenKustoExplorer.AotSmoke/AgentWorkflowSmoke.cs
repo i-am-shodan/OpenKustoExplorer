@@ -70,8 +70,7 @@ internal static class AgentWorkflowSmoke
                 return Task.FromResult(question.Options[0]);
             }).ConfigureAwait(false);
             KustoAgentRunCheckpoint? checkpoint = await journal.LoadAsync(request.RunId).ConfigureAwait(false);
-            if (queries != 1 || reviews != 1 || questions != 1 || result.IsPartial || result.Evidence.Count != 1 || result.Dashboards.Count != 1
-                || checkpoint?.QueryReservations != 1 || !result.Report.Contains("Independent native review", StringComparison.Ordinal))
+            if (!IsCompletedDashboardRun(result, checkpoint, queries, reviews, questions))
             {
                 throw new InvalidOperationException("The native Agent workflow did not preserve goal completion, observed evidence, review and durable receipts.");
             }
@@ -87,6 +86,10 @@ internal static class AgentWorkflowSmoke
             }
         }
     }
+
+    private static bool IsCompletedDashboardRun(KustoAgentRunResult result, KustoAgentRunCheckpoint? checkpoint, int queries, int reviews, int questions)
+        => queries == 1 && reviews == 1 && questions == 1 && !result.IsPartial && result.Evidence.Count == 1 && result.Dashboards.Count == 1
+            && checkpoint?.QueryReservations == 1 && result.Report.Contains("Independent native review", StringComparison.Ordinal);
 
     private static async Task CheckGraphAsync(Guid runId, KustoDataSourceTarget target)
     {

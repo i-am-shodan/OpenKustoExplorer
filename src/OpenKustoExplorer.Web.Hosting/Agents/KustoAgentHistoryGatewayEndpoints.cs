@@ -13,7 +13,7 @@ namespace OpenKustoExplorer.Web.Kusto;
 
 #pragma warning disable MA0048
 
-/// <summary>Maps owner-only opt-in checkpoint history without accepting client-owned execution state.</summary>
+/// <content>Maps owner-only opt-in checkpoint history without accepting client-owned execution state.</content>
 internal static partial class KustoGatewayEndpoints
 {
     private static void MapAgentHistory(RouteGroupBuilder routes)
@@ -56,7 +56,8 @@ internal static partial class KustoGatewayEndpoints
             }
 
             KustoAgentRunCheckpoint? checkpoint = await journal.LoadAsync(runId, context.RequestAborted).ConfigureAwait(false);
-            return checkpoint is null ? CreateError("run_not_found", "No retained run exists for the current owner.", StatusCodes.Status404NotFound)
+            return checkpoint is null
+                ? CreateError("run_not_found", "No retained run exists for the current owner.", StatusCodes.Status404NotFound)
                 : Results.Bytes(KustoAgentCheckpointJson.Write(checkpoint), "application/json");
         }
         catch (AntiforgeryValidationException)

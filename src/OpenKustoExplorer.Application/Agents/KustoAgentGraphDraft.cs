@@ -116,12 +116,14 @@ public static class KustoAgentGraphDraft
     }
 
     private static string IdentityValue(KustoResultValue value) => !value.IsNull && value.DisplayText.Length is > 0 and <= 256
-        ? value.DisplayText : throw new InvalidOperationException("A graph identity or relationship field is null, empty, or too large.");
+        ? value.DisplayText
+        : throw new InvalidOperationException("A graph identity or relationship field is null, empty, or too large.");
 
     private static string Text(JsonElement root, string name)
     {
         string value = root.GetProperty(name).GetString() ?? string.Empty;
-        return !string.IsNullOrWhiteSpace(value) && value.Length <= 128 ? value
+        return !string.IsNullOrWhiteSpace(value) && value.Length <= 128
+            ? value
             : throw new InvalidOperationException("A graph mapping field is missing or too large.");
     }
 

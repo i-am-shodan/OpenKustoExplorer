@@ -20,12 +20,14 @@ public sealed class KustoInlineIngestCommandGeneratorTests
                 new KustoResultColumn("Count", "long"),
                 new KustoResultColumn("Payload", "dynamic"),
             ],
-            [new KustoResultRow(
+            [
+                new KustoResultRow(
             [
                 new KustoResultValue("a\"b\n", "\"a\\\"b\\n\"", isNull: false),
                 new KustoResultValue(string.Empty, "null", isNull: true),
                 new KustoResultValue("{\"x\":1}", "{\"x\":1}", isNull: false),
-            ])]);
+            ]),
+            ]);
 
         string command = KustoInlineIngestCommandGenerator.Generate(
             table,

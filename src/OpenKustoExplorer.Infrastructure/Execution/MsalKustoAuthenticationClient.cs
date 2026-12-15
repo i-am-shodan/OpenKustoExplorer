@@ -6,6 +6,7 @@ namespace OpenKustoExplorer.Infrastructure.Execution;
 /// <summary>
 /// Adapts MSAL fluent builders to the desktop authentication operations.
 /// </summary>
+/// <param name="application">The configured MSAL public client application.</param>
 internal sealed class MsalKustoAuthenticationClient(IPublicClientApplication application) : IKustoAuthenticationClient
 {
     /// <inheritdoc />

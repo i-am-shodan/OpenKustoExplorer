@@ -111,7 +111,11 @@ public sealed class KustoAutomationNotificationEditorViewModel : ObservableObjec
     /// </summary>
     public KustoAutomationRowCountComparison RowCountComparison
     {
-        get => rowCountComparison;
+        get
+        {
+            return rowCountComparison;
+        }
+
         set
         {
             if (SetProperty(ref rowCountComparison, value))
@@ -149,7 +153,11 @@ public sealed class KustoAutomationNotificationEditorViewModel : ObservableObjec
     /// </summary>
     public bool RunApplicationEnabled
     {
-        get => runApplicationEnabled;
+        get
+        {
+            return runApplicationEnabled;
+        }
+
         set
         {
             if (SetProperty(ref runApplicationEnabled, value))
@@ -187,7 +195,11 @@ public sealed class KustoAutomationNotificationEditorViewModel : ObservableObjec
     /// </summary>
     public bool EmailEnabled
     {
-        get => emailEnabled;
+        get
+        {
+            return emailEnabled;
+        }
+
         set
         {
             if (SetProperty(ref emailEnabled, value))
@@ -207,7 +219,11 @@ public sealed class KustoAutomationNotificationEditorViewModel : ObservableObjec
     /// </summary>
     public bool WebhookEnabled
     {
-        get => webhookEnabled;
+        get
+        {
+            return webhookEnabled;
+        }
+
         set
         {
             if (SetProperty(ref webhookEnabled, value))
@@ -227,7 +243,11 @@ public sealed class KustoAutomationNotificationEditorViewModel : ObservableObjec
     /// </summary>
     public KustoAutomationWebhookEndpointSource WebhookEndpointSource
     {
-        get => webhookEndpointSource;
+        get
+        {
+            return webhookEndpointSource;
+        }
+
         set
         {
             if (SetProperty(ref webhookEndpointSource, value))
@@ -243,7 +263,11 @@ public sealed class KustoAutomationNotificationEditorViewModel : ObservableObjec
     /// </summary>
     public bool WebhookUsesStoredUrl
     {
-        get => WebhookEndpointSource == KustoAutomationWebhookEndpointSource.StoredUrl;
+        get
+        {
+            return WebhookEndpointSource == KustoAutomationWebhookEndpointSource.StoredUrl;
+        }
+
         set
         {
             if (value)
@@ -258,7 +282,11 @@ public sealed class KustoAutomationNotificationEditorViewModel : ObservableObjec
     /// </summary>
     public bool WebhookUsesEnvironmentVariable
     {
-        get => WebhookEndpointSource == KustoAutomationWebhookEndpointSource.EnvironmentVariable;
+        get
+        {
+            return WebhookEndpointSource == KustoAutomationWebhookEndpointSource.EnvironmentVariable;
+        }
+
         set
         {
             if (value)
@@ -354,7 +382,11 @@ public sealed class KustoAutomationNotificationEditorViewModel : ObservableObjec
     /// </summary>
     public string ErrorText
     {
-        get => errorText;
+        get
+        {
+            return errorText;
+        }
+
         private set
         {
             if (SetProperty(ref errorText, value))

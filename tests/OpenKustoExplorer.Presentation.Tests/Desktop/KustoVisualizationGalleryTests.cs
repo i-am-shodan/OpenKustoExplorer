@@ -19,6 +19,7 @@ using SkiaSharp;
 namespace OpenKustoExplorer.Presentation.Tests.Desktop;
 
 /// <summary>Verifies real renderer-backed chart previews and responsive gallery interactions.</summary>
+/// <param name="renderedSession">The collection-owned headless rendering session.</param>
 [Collection("Rendered workbench")]
 public sealed class KustoVisualizationGalleryTests(WorkbenchTestSession renderedSession)
 {

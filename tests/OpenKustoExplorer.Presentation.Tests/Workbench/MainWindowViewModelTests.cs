@@ -22,9 +22,9 @@ using OpenKustoExplorer.Presentation.Workbench;
 
 namespace OpenKustoExplorer.Presentation.Tests.Workbench;
 
-/// <summary>
+/// <content>
 /// Verifies the initial workbench state and language-analysis presentation behavior.
-/// </summary>
+/// </content>
 public sealed partial class MainWindowViewModelTests
 {
     private const string WebChainEmail = "brenda_burnett@envolvelabs.com";
@@ -1440,10 +1440,12 @@ public sealed partial class MainWindowViewModelTests
         StubKustoLocalWorkspaceService localWorkspaceService = new()
         {
             Result = new KustoQueryResult(
-                [new KustoResultTable(
+                [
+                    new KustoResultTable(
                     "PrimaryResult",
                     [new KustoResultColumn("Count", "long")],
-                    [new KustoResultRow(["3"])])],
+                    [new KustoResultRow(["3"])]),
+                ],
                 TimeSpan.FromMilliseconds(4)),
         };
         MainWindowViewModel viewModel = CreateViewModel(
@@ -1474,10 +1476,12 @@ public sealed partial class MainWindowViewModelTests
         StubKustoLocalWorkspaceService localWorkspaceService = new()
         {
             Result = new KustoQueryResult(
-                [new KustoResultTable(
+                [
+                    new KustoResultTable(
                     "PrimaryResult",
                     [new KustoResultColumn("Count", "long")],
-                    [new KustoResultRow(["3"])])],
+                    [new KustoResultRow(["3"])]),
+                ],
                 TimeSpan.FromMilliseconds(4)),
         };
         MainWindowViewModel viewModel = CreateViewModel(
@@ -1515,10 +1519,12 @@ public sealed partial class MainWindowViewModelTests
         StubKustoFederatedQueryService federatedQueryService = new()
         {
             Result = new KustoQueryResult(
-                [new KustoResultTable(
+                [
+                    new KustoResultTable(
                     "PrimaryResult",
                     [new KustoResultColumn("Value", "string")],
-                    [new KustoResultRow(["combined"])])],
+                    [new KustoResultRow(["combined"])]),
+                ],
                 TimeSpan.FromMilliseconds(9)),
         };
         MainWindowViewModel viewModel = CreateViewModel(
@@ -1702,10 +1708,12 @@ public sealed partial class MainWindowViewModelTests
                 2,
                 2,
                 new KustoQueryResult(
-                    [new KustoResultTable(
+                    [
+                        new KustoResultTable(
                         "PrimaryResult",
                         [new KustoResultColumn("Region", "string")],
-                        [new KustoResultRow(["west"]), new KustoResultRow(["east"])])],
+                        [new KustoResultRow(["west"]), new KustoResultRow(["east"])]),
+                    ],
                     TimeSpan.FromMilliseconds(12))),
         };
         MainWindowViewModel viewModel = CreateViewModel(
@@ -1754,10 +1762,12 @@ public sealed partial class MainWindowViewModelTests
             StubKustoQueryService remote = new()
             {
                 Result = new KustoQueryResult(
-                    [new KustoResultTable(
+                    [
+                        new KustoResultTable(
                         "PrimaryResult",
                         [new KustoResultColumn("Protocol", "string"), new KustoResultColumn("Count", "long")],
-                        [.. Enumerable.Range(0, 40).Select(index => new KustoResultRow([$"P{index}", index.ToString(CultureInfo.InvariantCulture)]))])],
+                        [.. Enumerable.Range(0, 40).Select(index => new KustoResultRow([$"P{index}", index.ToString(CultureInfo.InvariantCulture)]))]),
+                    ],
                     TimeSpan.FromMilliseconds(3)),
             };
             using MainWindowViewModel viewModel = CreateViewModel(
@@ -1906,16 +1916,20 @@ public sealed partial class MainWindowViewModelTests
     {
         TaskCompletionSource<KustoQueryResult> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         KustoQueryResult otherResult = new(
-            [new KustoResultTable(
+            [
+                new KustoResultTable(
                 "PrimaryResult",
                 [new KustoResultColumn("Value", "long")],
-                Enumerable.Range(1, 125).Select(index => new KustoResultRow([index.ToString(System.Globalization.CultureInfo.InvariantCulture)])))],
+                Enumerable.Range(1, 125).Select(index => new KustoResultRow([index.ToString(System.Globalization.CultureInfo.InvariantCulture)]))),
+            ],
             TimeSpan.Zero);
         KustoQueryResult originalResult = new(
-            [new KustoResultTable(
+            [
+                new KustoResultTable(
                 "PrimaryResult",
                 [new KustoResultColumn("Value", "long")],
-                Enumerable.Range(10_001, 125).Select(index => new KustoResultRow([index.ToString(System.Globalization.CultureInfo.InvariantCulture)])))],
+                Enumerable.Range(10_001, 125).Select(index => new KustoResultRow([index.ToString(System.Globalization.CultureInfo.InvariantCulture)]))),
+            ],
             TimeSpan.Zero);
         StubKustoQueryService service = new()
         {
@@ -1956,10 +1970,12 @@ public sealed partial class MainWindowViewModelTests
         StubKustoQueryService queryService = new()
         {
             Result = new KustoQueryResult(
-                [new KustoResultTable(
+                [
+                    new KustoResultTable(
                     "PrimaryResult",
                     [new KustoResultColumn("Value", "long")],
-                    [new KustoResultRow(["42"])])],
+                    [new KustoResultRow(["42"])]),
+                ],
                 TimeSpan.FromMilliseconds(1)),
         };
         MainWindowViewModel viewModel = CreateViewModel(queryService: queryService);
@@ -2055,10 +2071,12 @@ public sealed partial class MainWindowViewModelTests
                 queryService: new StubKustoQueryService
                 {
                     Result = new KustoQueryResult(
-                        [new KustoResultTable(
+                        [
+                            new KustoResultTable(
                             "PrimaryResult",
                             [new KustoResultColumn("Value", "string")],
-                            [new KustoResultRow(["recorded-value"])])],
+                            [new KustoResultRow(["recorded-value"])]),
+                        ],
                         TimeSpan.FromMilliseconds(12)),
                 },
                 recordedSessionStore: store,

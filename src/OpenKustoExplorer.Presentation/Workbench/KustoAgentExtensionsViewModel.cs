@@ -46,7 +46,11 @@ public sealed class KustoAgentExtensionsViewModel : ObservableObject, IDisposabl
     /// <summary>Gets or sets the current extension view.</summary>
     public int ViewIndex
     {
-        get => viewIndex;
+        get
+        {
+            return viewIndex;
+        }
+
         set
         {
             if (SetProperty(ref viewIndex, value))
@@ -72,7 +76,11 @@ public sealed class KustoAgentExtensionsViewModel : ObservableObject, IDisposabl
     /// <summary>Gets or sets the selected management item, without selecting it for a run.</summary>
     public KustoAgentExtensionItemViewModel? Selected
     {
-        get => selected;
+        get
+        {
+            return selected;
+        }
+
         set
         {
             if (SetProperty(ref selected, value))
@@ -90,7 +98,11 @@ public sealed class KustoAgentExtensionsViewModel : ObservableObject, IDisposabl
     /// <summary>Gets or sets explicit portable profile/package JSON for import or export.</summary>
     public string DefinitionText
     {
-        get => definitionText;
+        get
+        {
+            return definitionText;
+        }
+
         set
         {
             if (SetProperty(ref definitionText, value))

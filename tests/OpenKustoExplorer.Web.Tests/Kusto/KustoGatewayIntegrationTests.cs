@@ -407,10 +407,12 @@ public sealed class KustoGatewayIntegrationTests
                     KustoRecordedExecutionStatus.Succeeded,
                     DateTimeOffset.UtcNow,
                     new KustoQueryResult(
-                        [new KustoResultTable(
+                        [
+                            new KustoResultTable(
                             "PrimaryResult",
                             [new KustoResultColumn("Value", "long")],
-                            [new KustoResultRow(["42"])])],
+                            [new KustoResultRow(["42"])]),
+                        ],
                         TimeSpan.Zero),
                     null));
             await first.StopRecordedSessionAsync(period.Id, DateTimeOffset.UtcNow);
@@ -487,10 +489,12 @@ public sealed class KustoGatewayIntegrationTests
                         KustoRecordedExecutionStatus.Succeeded,
                         startedAtUtc.AddSeconds(2),
                         new KustoQueryResult(
-                            [new KustoResultTable(
+                            [
+                                new KustoResultTable(
                                 "PrimaryResult",
                                 [new KustoResultColumn("Value", "long")],
-                                [new KustoResultRow(["42"])])],
+                                [new KustoResultRow(["42"])]),
+                            ],
                             TimeSpan.FromSeconds(1)),
                         null));
                 if (stopRecording)
@@ -1721,10 +1725,12 @@ public sealed class KustoGatewayIntegrationTests
             KustoRecordedExecutionStatus.Succeeded,
             DateTimeOffset.UtcNow,
             new KustoQueryResult(
-                [new KustoResultTable(
+                [
+                    new KustoResultTable(
                     "PrimaryResult",
                     [new KustoResultColumn("Value", "long")],
-                    [new KustoResultRow([value])])],
+                    [new KustoResultRow([value])]),
+                ],
                 TimeSpan.Zero),
             null);
     }
@@ -1880,11 +1886,13 @@ public sealed class KustoGatewayIntegrationTests
             {
                 return Task.FromResult(new ChatResponse(new ChatMessage(
                     ChatRole.Assistant,
-                    [new FunctionCallContent("context-call", "use_context", new Dictionary<string, object?>
+                    [
+                        new FunctionCallContent("context-call", "use_context", new Dictionary<string, object?>
                     {
                         ["action"] = "workspace.search",
                         ["parameters"] = "{\"query\":\"captured\"}",
-                    })])));
+                    }),
+                    ])));
             }
 
             if (context is not null)

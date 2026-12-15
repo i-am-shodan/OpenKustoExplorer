@@ -123,11 +123,14 @@ public static class KustoAgentRunJson
             tables,
             ReadTimeWindowApproval(root));
         string[] capabilities = root.TryGetProperty("clientCapabilities", out JsonElement approved)
-            ? approved.EnumerateArray().Take(17).Select(item => item.GetString() ?? string.Empty).ToArray() : [];
+            ? approved.EnumerateArray().Take(17).Select(item => item.GetString() ?? string.Empty).ToArray()
+            : [];
         KustoAgentExtensionSelection[] extensions = root.TryGetProperty("extensions", out JsonElement selected)
-            ? selected.EnumerateArray().Take(17).Select(item => new KustoAgentExtensionSelection(Text(item, "id"), Text(item, "hash"))).ToArray() : [];
+            ? selected.EnumerateArray().Take(17).Select(item => new KustoAgentExtensionSelection(Text(item, "id"), Text(item, "hash"))).ToArray()
+            : [];
         GraphWriteTarget? graphScope = root.TryGetProperty("graphScope", out JsonElement graph)
-            ? new GraphWriteTarget(graph.GetProperty("graphId").GetGuid(), graph.GetProperty("generationId").GetGuid(), graph.GetProperty("revision").GetInt64()) : null;
+            ? new GraphWriteTarget(graph.GetProperty("graphId").GetGuid(), graph.GetProperty("generationId").GetGuid(), graph.GetProperty("revision").GetInt64())
+            : null;
         return new KustoAgentRunRequest(
             Text(root, "goal"),
             grant,
@@ -251,9 +254,11 @@ public static class KustoAgentRunJson
         foreach (JsonElement element in root.GetProperty("evidence").EnumerateArray().Take(101))
         {
             JsonElement rawResult = element.GetProperty("result");
-            KustoQueryResult? result = rawResult.ValueKind == JsonValueKind.Null ? null : KustoGatewayMapper.ToDomainResult(
-                JsonSerializer.Deserialize(rawResult, KustoGatewayJsonContext.Default.KustoGatewayQueryResponse)
-                    ?? throw new InvalidDataException("The retained query result is invalid."));
+            KustoQueryResult? result = rawResult.ValueKind == JsonValueKind.Null
+                ? null
+                : KustoGatewayMapper.ToDomainResult(
+                  JsonSerializer.Deserialize(rawResult, KustoGatewayJsonContext.Default.KustoGatewayQueryResponse)
+                  ?? throw new InvalidDataException("The retained query result is invalid."));
             evidence.Add(new KustoAgentQueryEvidence(
                 element.GetProperty("id").GetGuid(),
                 ReadTarget(element.GetProperty("target")),
@@ -288,7 +293,8 @@ public static class KustoAgentRunJson
                 source.GetProperty("retrievedUtc").GetDateTimeOffset(),
                 source.GetProperty("excerpt").GetString(),
                 source.GetProperty("limited").GetBoolean(),
-                !source.TryGetProperty("completed", out JsonElement completed) || completed.GetBoolean())).ToArray() : [];
+                !source.TryGetProperty("completed", out JsonElement completed) || completed.GetBoolean())).ToArray()
+            : [];
         if (research.Length > 8)
         {
             throw new InvalidDataException("The public research source count exceeds its limit.");
@@ -301,7 +307,8 @@ public static class KustoAgentRunJson
                 Text(receipt, "provenance"),
                 Text(receipt, "inputHash"),
                 receipt.GetProperty("startedUtc").GetDateTimeOffset(),
-                receipt.GetProperty("completed").GetBoolean())).ToArray() : [];
+                receipt.GetProperty("completed").GetBoolean())).ToArray()
+            : [];
         if (externalReceipts.Length > 10)
         {
             throw new InvalidDataException("The opaque external receipt count exceeds its limit.");
@@ -351,7 +358,8 @@ public static class KustoAgentRunJson
             Text(task, "description"),
             (KustoAgentTaskKind)task.GetProperty("kind").GetInt32(),
             task.GetProperty("requiresExecution").GetBoolean(),
-            task.GetProperty("artifactId").GetString())).ToArray() : [];
+            task.GetProperty("artifactId").GetString())).ToArray()
+        : [];
 
     private static KustoAgentQueryProposal[] ReadQueries(JsonElement root) => root.TryGetProperty("queries", out JsonElement proposed)
         ? proposed.EnumerateArray().Take(9).Select(query => new KustoAgentQueryProposal(
@@ -359,7 +367,8 @@ public static class KustoAgentRunJson
             ReadTarget(query.GetProperty("target")),
             Text(query, "title"),
             Text(query, "query"),
-            query.TryGetProperty("evidenceId", out JsonElement previewId) ? previewId.GetGuid() : null)).ToArray() : [];
+            query.TryGetProperty("evidenceId", out JsonElement previewId) ? previewId.GetGuid() : null)).ToArray()
+        : [];
 
     private static KustoAgentGraphProposal[] ReadGraphProposals(JsonElement root)
     {
@@ -370,7 +379,8 @@ public static class KustoAgentRunJson
                 Text(proposal, "mapping"),
                 proposal.GetProperty("graphId").GetGuid(),
                 proposal.GetProperty("generationId").GetGuid(),
-                proposal.GetProperty("revision").GetInt64())).ToArray() : [];
+                proposal.GetProperty("revision").GetInt64())).ToArray()
+            : [];
         if (graphProposals.Length > 4)
         {
             throw new InvalidDataException("The observed graph proposal count exceeds its limit.");
@@ -420,7 +430,8 @@ public static class KustoAgentRunJson
             return approved.GetBoolean();
         }
 
-        return root.GetProperty("version").GetInt32() == 1 ? true
+        return root.GetProperty("version").GetInt32() == 1
+            ? true
             : throw new InvalidDataException("A goal-oriented request must explicitly specify whether execution time is approved.");
     }
 

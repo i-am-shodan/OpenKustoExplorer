@@ -86,12 +86,14 @@ public sealed class KustoAgentMcpProfile
     private static string SecretReference(string? value) => value is { Length: > 8 and <= 128 }
         && value.StartsWith("OKE_MCP_", StringComparison.Ordinal)
         && value.All(character => char.IsAsciiLetterOrDigit(character) || character == '_')
-            ? value : throw new ArgumentException("Connector secrets must use dedicated OKE_MCP_ host references, not values or ADX/provider credentials.", nameof(value));
+            ? value
+            : throw new ArgumentException("Connector secrets must use dedicated OKE_MCP_ host references, not values or ADX/provider credentials.", nameof(value));
 
     private static ReadOnlyCollection<string> Strings(JsonElement definition, string name, int count, int length)
     {
         string[] values = definition.TryGetProperty(name, out JsonElement array)
-            ? array.EnumerateArray().Take(count + 1).Select(item => item.GetString() ?? string.Empty).ToArray() : [];
+            ? array.EnumerateArray().Take(count + 1).Select(item => item.GetString() ?? string.Empty).ToArray()
+            : [];
         if (values.Length > count || values.Distinct(StringComparer.Ordinal).Count() != values.Length || values.Any(value => value.Length > length || value.Length == 0))
         {
             throw new ArgumentException("The profile list is invalid or exceeds its bounds.", nameof(definition));
@@ -161,7 +163,8 @@ public sealed class KustoAgentMcpProfile
     private static string Text(JsonElement definition, string name, int maximum)
     {
         string value = definition.GetProperty(name).GetString() ?? string.Empty;
-        return !string.IsNullOrWhiteSpace(value) && value.Length <= maximum ? value
+        return !string.IsNullOrWhiteSpace(value) && value.Length <= maximum
+            ? value
             : throw new ArgumentException("A required MCP profile field is missing or too large.", nameof(definition));
     }
 }

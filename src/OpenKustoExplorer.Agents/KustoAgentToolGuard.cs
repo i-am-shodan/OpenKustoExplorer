@@ -85,7 +85,8 @@ public sealed class KustoAgentToolGuard : DelegatingAIFunction
         scope.ToolStarted?.Invoke(Name, arguments);
         object? result = await base.InvokeCoreAsync(arguments, cancellationToken).ConfigureAwait(false);
         steering = await scope.ReadSteering(cancellationToken).ConfigureAwait(false);
-        return string.IsNullOrEmpty(steering) ? result
+        return string.IsNullOrEmpty(steering)
+            ? result
             : $"Tool result:\n{result}\n\nThe user sent new instructions after this action completed. Do not replay it.\nUser message:\n{steering}";
     }
 }

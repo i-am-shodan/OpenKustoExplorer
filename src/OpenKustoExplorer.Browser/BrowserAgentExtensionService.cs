@@ -6,6 +6,7 @@ using OpenKustoExplorer.Portable.Assistance;
 namespace OpenKustoExplorer.Browser;
 
 /// <summary>Provides owner-scoped extension management over fixed authenticated BFF actions.</summary>
+/// <param name="gateway">The authenticated same-origin BFF gateway.</param>
 internal sealed class BrowserAgentExtensionService(KustoGatewayClient gateway) : IKustoAgentExtensionService
 {
     /// <inheritdoc />

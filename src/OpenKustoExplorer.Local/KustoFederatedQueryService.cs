@@ -193,7 +193,8 @@ public sealed class KustoFederatedQueryService : IKustoFederatedQueryService
                 localSource = ReplaceMembershipMarkers(localSource, predicates);
                 KustoQueryResult values = await workspace.ExecuteAsync(
                     new KustoLocalQueryRequest(plan.LocalDatabaseName, localSource), cancellationToken).ConfigureAwait(false);
-                table = values.Tables.Count > 0 ? values.Tables[0]
+                table = values.Tables.Count > 0
+                    ? values.Tables[0]
                     : throw new InvalidDataException("A local in source must return a primary table.");
             }
             else

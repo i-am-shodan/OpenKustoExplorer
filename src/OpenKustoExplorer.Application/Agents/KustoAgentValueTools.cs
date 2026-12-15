@@ -84,12 +84,14 @@ public static class KustoAgentValueTools
     }
 
     private static string Bound(string result) => result.Length <= 16_384
-        ? result : throw new InvalidOperationException("The derived value exceeds its output limit; request a smaller projection.");
+        ? result
+        : throw new InvalidOperationException("The derived value exceeds its output limit; request a smaller projection.");
 
     private static string Split(string value, string separator)
     {
         string[] parts = value.Split(separator, 257, StringSplitOptions.None);
-        return parts.Length <= 256 ? WriteStrings(parts)
+        return parts.Length <= 256
+            ? WriteStrings(parts)
             : throw new InvalidOperationException("The split exceeds its item limit; choose a smaller retained slice.");
     }
 
@@ -104,7 +106,8 @@ public static class KustoAgentValueTools
 
         string[] parts = array.EnumerateArray().Select(item => item.GetString() ?? throw new InvalidOperationException("Join does not coerce null values.")).ToArray();
         long length = parts.Sum(part => (long)part.Length) + ((long)Math.Max(0, parts.Length - 1) * separator.Length);
-        return length <= 16_384 ? string.Join(separator, parts)
+        return length <= 16_384
+            ? string.Join(separator, parts)
             : throw new InvalidOperationException("The joined value exceeds its output limit.");
     }
 
@@ -120,7 +123,8 @@ public static class KustoAgentValueTools
         }
 
         long length = value.Length + ((long)count * (replacement.Length - search.Length));
-        return length <= 16_384 ? value.Replace(search, replacement, StringComparison.Ordinal)
+        return length <= 16_384
+            ? value.Replace(search, replacement, StringComparison.Ordinal)
             : throw new InvalidOperationException("The replacement exceeds its output expansion limit.");
     }
 

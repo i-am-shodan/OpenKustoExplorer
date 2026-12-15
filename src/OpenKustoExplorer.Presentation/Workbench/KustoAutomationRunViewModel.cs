@@ -192,7 +192,10 @@ public sealed class KustoAutomationRunViewModel : ObservableObject
             return visualizationMessage;
         }
 
-        private set => SetProperty(ref visualizationMessage, value);
+        private set
+        {
+            SetProperty(ref visualizationMessage, value);
+        }
     }
 
     /// <summary>
@@ -226,8 +229,8 @@ public sealed class KustoAutomationRunViewModel : ObservableObject
     {
         rowDelta = Status == KustoAutomationRunStatus.Succeeded
             && previousRun?.Status == KustoAutomationRunStatus.Succeeded
-            ? RowCount - previousRun.RowCount
-            : null;
+                ? RowCount - previousRun.RowCount
+                : null;
         OnPropertyChanged(nameof(HasRowDelta));
         OnPropertyChanged(nameof(RowDeltaText));
         OnPropertyChanged(nameof(RowDeltaColorHex));

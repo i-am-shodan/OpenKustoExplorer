@@ -25,6 +25,7 @@ namespace OpenKustoExplorer.Presentation.Tests.Desktop;
 /// <summary>
 /// Verifies desktop workbench interactions.
 /// </summary>
+/// <param name="renderedSession">The collection-owned headless rendering session.</param>
 [Collection("Rendered workbench")]
 public sealed class MainWindowTests(WorkbenchTestSession renderedSession)
 {

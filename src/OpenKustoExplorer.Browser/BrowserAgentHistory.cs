@@ -6,6 +6,7 @@ using OpenKustoExplorer.Portable.Assistance;
 namespace OpenKustoExplorer.Browser;
 
 /// <summary>Loads only the authenticated owner's opt-in public checkpoints through fixed BFF actions.</summary>
+/// <param name="gateway">The authenticated same-origin BFF gateway.</param>
 internal sealed class BrowserAgentHistory(KustoGatewayClient gateway) : IKustoAgentHistory
 {
     /// <inheritdoc />

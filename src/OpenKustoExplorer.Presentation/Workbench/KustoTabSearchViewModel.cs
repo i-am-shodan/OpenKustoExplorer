@@ -47,7 +47,11 @@ public sealed class KustoTabSearchViewModel : ObservableObject, IDisposable
     /// </summary>
     public string SearchText
     {
-        get => searchText;
+        get
+        {
+            return searchText;
+        }
+
         set
         {
             if (SetProperty(ref searchText, value))

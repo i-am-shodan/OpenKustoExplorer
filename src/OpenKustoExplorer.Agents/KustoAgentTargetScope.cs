@@ -89,7 +89,8 @@ public sealed class KustoAgentTargetScope
     {
         lock (sync)
         {
-            return index >= 0 && index < current.Targets.Count ? current.Targets[index]
+            return index >= 0 && index < current.Targets.Count
+                ? current.Targets[index]
                 : throw new UnauthorizedAccessException("The target index is outside the run's current approved metadata scope.");
         }
     }
@@ -121,8 +122,9 @@ public sealed class KustoAgentTargetScope
     private string ListTargets()
     {
         KustoAgentRunGrant grant = Grant;
-        return (grant.TimeWindowApproved ? $"Approved UTC query window: {grant.StartUtc:O} to {grant.EndUtc:O} (exclusive).\n"
-                : "No execution window selected. Metadata and query authoring need no time picker; execute_query will request a window before dispatch.\n")
+        return (grant.TimeWindowApproved
+            ? $"Approved UTC query window: {grant.StartUtc:O} to {grant.EndUtc:O} (exclusive).\n"
+            : "No execution window selected. Metadata and query authoring need no time picker; execute_query will request a window before dispatch.\n")
             + string.Join("\n", grant.Targets.Select((target, index) => $"{index}: {target}"));
     }
 
@@ -178,7 +180,8 @@ public sealed class KustoAgentTargetScope
         }
 
         KustoAgentRunGrant pinned = Grant;
-        string window = pinned.TimeWindowApproved ? $"from {pinned.StartUtc:O} to {pinned.EndUtc:O} (exclusive)"
+        string window = pinned.TimeWindowApproved
+            ? $"from {pinned.StartUtc:O} to {pinned.EndUtc:O} (exclusive)"
             : "with no execution period selected yet; a period must be chosen separately before dispatch";
         if (!await approve($"Add exact read-only query scope {target}/{tableName}, event-time column {timestampColumn}, {window}? Existing autonomy, result sharing and remaining request/time budgets are unchanged.", cancellationToken).ConfigureAwait(false))
         {

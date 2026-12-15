@@ -134,10 +134,12 @@ public sealed class KustoShardedQueryServiceTests
             int rowsPerShard = limitKind == "rows" ? 10_000 : 1;
             int shardCount = limitKind == "rows" ? 11 : 9;
             KustoQueryResult shardResult = new(
-                [new KustoResultTable(
+                [
+                    new KustoResultTable(
                     "PrimaryResult",
                     [new KustoResultColumn("Value", "string")],
-                    Enumerable.Repeat(new KustoResultRow([value]), rowsPerShard))],
+                    Enumerable.Repeat(new KustoResultRow([value]), rowsPerShard)),
+                ],
                 TimeSpan.FromMilliseconds(1));
             RecordingShardQueryService remoteQuery = new()
             {
@@ -186,10 +188,12 @@ public sealed class KustoShardedQueryServiceTests
         TaskCompletionSource blockedCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<KustoQueryResult> neverCompletes = new(TaskCreationOptions.RunContinuationsAsynchronously);
         KustoQueryResult shardResult = new(
-            [new KustoResultTable(
+            [
+                new KustoResultTable(
                 "PrimaryResult",
                 [new KustoResultColumn("Value", "long")],
-                Enumerable.Repeat(new KustoResultRow(["1"]), 10_000))],
+                Enumerable.Repeat(new KustoResultRow(["1"]), 10_000)),
+            ],
             TimeSpan.Zero);
         RecordingShardQueryService remoteQuery = new()
         {
@@ -241,10 +245,12 @@ public sealed class KustoShardedQueryServiceTests
         using KustoLocoLocalQueryService localQuery = new(store);
         KustoLocalWorkspaceService workspace = new(store, localQuery, new KustoLocoLocalDataImporter());
         KustoQueryResult shardResult = new(
-            [new KustoResultTable(
+            [
+                new KustoResultTable(
                 "PrimaryResult",
                 [new KustoResultColumn("Value", "long")],
-                Enumerable.Repeat(new KustoResultRow(["1"]), 10_000))],
+                Enumerable.Repeat(new KustoResultRow(["1"]), 10_000)),
+            ],
             TimeSpan.Zero);
         RecordingShardQueryService remoteQuery = new() { Handler = (_, _) => Task.FromResult(shardResult) };
         KustoShardedQueryService service = new(remoteQuery, workspace);

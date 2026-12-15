@@ -143,7 +143,8 @@ public sealed class KustoAgentExtensionService : IKustoAgentExtensionService, ID
             id,
             expectedHash,
             entry => enabled && (!entry.Trusted || !entry.Reviewed)
-                ? throw new UnauthorizedAccessException("Enablement requires separate trust and current capability review.") : entry with { Enabled = enabled },
+                ? throw new UnauthorizedAccessException("Enablement requires separate trust and current capability review.")
+                : entry with { Enabled = enabled },
             cancellationToken);
 
     /// <inheritdoc />
@@ -593,8 +594,19 @@ public sealed class KustoAgentExtensionService : IKustoAgentExtensionService, ID
         entries = next;
     }
 
-    private sealed record Entry(string Id, string Name, string Hash, string Definition, KustoAgentMcpProfile? Profile, KustoAgentSkillPackage? Package,
-        bool Trusted, bool Reviewed, bool Enabled, string? ExecutableHash, FrozenDictionary<string, string> ToolHashes, string Detail);
+    private sealed record Entry(
+        string Id,
+        string Name,
+        string Hash,
+        string Definition,
+        KustoAgentMcpProfile? Profile,
+        KustoAgentSkillPackage? Package,
+        bool Trusted,
+        bool Reviewed,
+        bool Enabled,
+        string? ExecutableHash,
+        FrozenDictionary<string, string> ToolHashes,
+        string Detail);
 
     private sealed class MetadataClient : IChatClient
     {

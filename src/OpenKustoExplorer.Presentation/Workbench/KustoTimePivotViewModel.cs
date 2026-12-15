@@ -140,7 +140,11 @@ public sealed class KustoTimePivotViewModel : ObservableObject
     /// <summary>Gets or sets the start timestamp column.</summary>
     public string StartTimeColumn
     {
-        get => startTimeColumn;
+        get
+        {
+            return startTimeColumn;
+        }
+
         set
         {
             if (TimeColumns.Contains(value, StringComparer.Ordinal) && SetProperty(ref startTimeColumn, value))
@@ -153,7 +157,11 @@ public sealed class KustoTimePivotViewModel : ObservableObject
     /// <summary>Gets or sets the optional end timestamp column.</summary>
     public string? EndTimeColumn
     {
-        get => endTimeColumn;
+        get
+        {
+            return endTimeColumn;
+        }
+
         set
         {
             if ((value is null || TimeColumns.Contains(value, StringComparer.Ordinal)) && SetProperty(ref endTimeColumn, value))
@@ -176,7 +184,11 @@ public sealed class KustoTimePivotViewModel : ObservableObject
     /// <summary>Gets or sets a value indicating whether events are anchored to their valid end timestamp.</summary>
     public bool UseEndTime
     {
-        get => useEndTime;
+        get
+        {
+            return useEndTime;
+        }
+
         set
         {
             if ((!value || HasEndTime) && SetProperty(ref useEndTime, value))
@@ -189,7 +201,11 @@ public sealed class KustoTimePivotViewModel : ObservableObject
     /// <summary>Gets or sets the dimension chosen for the next slice level.</summary>
     public string? SelectedDimension
     {
-        get => selectedDimension;
+        get
+        {
+            return selectedDimension;
+        }
+
         set
         {
             if (SetProperty(ref selectedDimension, value))
@@ -202,7 +218,11 @@ public sealed class KustoTimePivotViewModel : ObservableObject
     /// <summary>Gets or sets the slice chosen for removal or reordering.</summary>
     public string? SelectedSlice
     {
-        get => selectedSlice;
+        get
+        {
+            return selectedSlice;
+        }
+
         set
         {
             if (SetProperty(ref selectedSlice, value))

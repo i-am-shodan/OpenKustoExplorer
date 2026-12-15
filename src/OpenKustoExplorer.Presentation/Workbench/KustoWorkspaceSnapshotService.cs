@@ -90,7 +90,8 @@ public sealed class KustoWorkspaceSnapshotService
         }
 
         string result = Encoding.UTF8.GetString(stream.ToArray());
-        return Task.FromResult(result.Length <= 16_384 ? result
+        return Task.FromResult(result.Length <= 16_384
+            ? result
             : throw new InvalidOperationException("The workspace projection exceeds its output limit; choose a smaller slice."));
     }
 
@@ -102,7 +103,8 @@ public sealed class KustoWorkspaceSnapshotService
         string argument = request.TryGetProperty("argument", out JsonElement argumentValue) ? argumentValue.GetString() ?? string.Empty : string.Empty;
         string replacement = request.TryGetProperty("replacement", out JsonElement replacementValue) ? replacementValue.GetString() ?? string.Empty : string.Empty;
         string path = request.TryGetProperty("path", out JsonElement pathValue) ? pathValue.GetRawText() : "[]";
-        string derived = operation == "json" ? KustoAgentValueTools.InspectJson(value.DisplayText, path)
+        string derived = operation == "json"
+            ? KustoAgentValueTools.InspectJson(value.DisplayText, path)
             : KustoAgentValueTools.Transform(value.DisplayText, operation, argument, replacement);
         writer.WriteString("operation", operation);
         writer.WriteString("derived", derived);

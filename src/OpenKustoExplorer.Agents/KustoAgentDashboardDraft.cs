@@ -108,7 +108,8 @@ internal static class KustoAgentDashboardDraft
         }
 
         KustoVisualization instructions = preview.Result!.Visualization is { } rendered && rendered.Kind == kind
-            ? rendered : new KustoVisualization(kind);
+            ? rendered
+            : new KustoVisualization(kind);
         string? reason = KustoVisualizationRoleResolver.GetUnavailableReason(preview.Result.Tables[0].Columns, instructions);
         if (reason is not null)
         {

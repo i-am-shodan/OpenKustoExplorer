@@ -80,7 +80,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public string Title
     {
-        get => title;
+        get
+        {
+            return title;
+        }
+
         set
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(value);
@@ -96,7 +100,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public string? GroupName
     {
-        get => groupName;
+        get
+        {
+            return groupName;
+        }
+
         private set
         {
             if (SetProperty(ref groupName, value))
@@ -137,7 +145,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public KustoDocumentTabColor TabColor
     {
-        get => tabColor;
+        get
+        {
+            return tabColor;
+        }
+
         private set
         {
             if (SetProperty(ref tabColor, value))
@@ -173,7 +185,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public bool UseAlternatingRows
     {
-        get => useAlternatingRows;
+        get
+        {
+            return useAlternatingRows;
+        }
+
         set
         {
             if (SetProperty(ref useAlternatingRows, value))
@@ -202,7 +218,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public string Text
     {
-        get => text;
+        get
+        {
+            return text;
+        }
+
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -225,7 +245,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public int CaretPosition
     {
-        get => caretPosition;
+        get
+        {
+            return caretPosition;
+        }
+
         set
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);

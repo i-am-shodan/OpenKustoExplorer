@@ -137,7 +137,11 @@ public sealed class KustoDatabaseViewModel : ObservableObject
     /// </summary>
     public KustoDatabaseSchema? Schema
     {
-        get => schema;
+        get
+        {
+            return schema;
+        }
+
         private set
         {
             if (SetProperty(ref schema, value))

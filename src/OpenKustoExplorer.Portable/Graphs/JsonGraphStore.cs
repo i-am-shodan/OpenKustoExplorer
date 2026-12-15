@@ -424,8 +424,8 @@ public sealed class JsonGraphStore : IGraphStore, IGraphQueryService, IDisposabl
                         summary.Entity.CanonicalId.Trim(),
                         candidate.Entity.CanonicalId.Trim(),
                         StringComparison.OrdinalIgnoreCase))
-                        ? GraphEntityIdentityMatchKind.CanonicalId
-                        : GraphEntityIdentityMatchKind.DisplayLabel;
+                            ? GraphEntityIdentityMatchKind.CanonicalId
+                            : GraphEntityIdentityMatchKind.DisplayLabel;
                     GraphEntityIdentityCandidate[] group =
                     [
                         candidate,

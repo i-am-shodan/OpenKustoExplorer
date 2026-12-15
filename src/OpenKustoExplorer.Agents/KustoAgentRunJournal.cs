@@ -76,7 +76,8 @@ public sealed class KustoAgentRunJournal : IKustoAgentHistory, IDisposable
         }
 
         KustoAgentQueryEvidence[] reconciled = checkpoint.Result.Evidence.Select(item => item.Outcome == KustoAgentQueryOutcome.Pending
-            ? item with { Outcome = KustoAgentQueryOutcome.Unknown, Error = "Prior dispatch outcome is unknown. Inspect independently; this query must not be replayed automatically." } : item).ToArray();
+            ? item with { Outcome = KustoAgentQueryOutcome.Unknown, Error = "Prior dispatch outcome is unknown. Inspect independently; this query must not be replayed automatically." }
+            : item).ToArray();
         KustoAgentRunResult result = new(
             checkpoint.Result.RunId,
             checkpoint.Result.Report,

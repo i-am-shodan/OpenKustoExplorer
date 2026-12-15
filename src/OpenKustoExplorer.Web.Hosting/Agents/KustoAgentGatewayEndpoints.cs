@@ -22,9 +22,9 @@ namespace OpenKustoExplorer.Web.Kusto;
 
 #pragma warning disable MA0048
 
-/// <summary>
+/// <content>
 /// Adds bounded Agent streaming and owner-bound approval actions to the existing authenticated gateway.
-/// </summary>
+/// </content>
 internal static partial class KustoGatewayEndpoints
 {
     private static void MapAgentGateway(RouteGroupBuilder routes)

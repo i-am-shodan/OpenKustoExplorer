@@ -66,7 +66,8 @@ public static class KustoAgentFactory
             if (scope.IsApproved(function.Name))
             {
                 guardedTools.Add(function is KustoAgentToolGuard existing && existing.UsesScope(scope)
-                    ? existing : new KustoAgentToolGuard(function, scope));
+                    ? existing
+                    : new KustoAgentToolGuard(function, scope));
             }
         }
 

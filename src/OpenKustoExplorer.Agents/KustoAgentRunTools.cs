@@ -402,7 +402,8 @@ public sealed class KustoAgentRunTools : IDisposable
             return $"Source evidence {id:D}, row {row}, column {column}: the retained value is null, not empty or missing.";
         }
 
-        string derived = operation == "json" ? KustoAgentValueTools.InspectJson(value.DisplayText, path)
+        string derived = operation == "json"
+            ? KustoAgentValueTools.InspectJson(value.DisplayText, path)
             : KustoAgentValueTools.Transform(value.DisplayText, operation, argument, replacement);
         return $"Derived from evidence {id:D}, primary row {row}, column {column}, operation {operation}, path {path}, argument {argument}, replacement {replacement}. Original evidence unchanged.\n{derived}";
     }

@@ -196,8 +196,10 @@ public sealed partial class MainWindowViewModelTests
     {
         return RunRenderedAsync(() =>
         {
-            KustoDocument[] documents = [.. Enumerable.Range(1, 12).Select(index =>
-                new KustoDocument(Guid.NewGuid(), $"Investigation query {index}", $"print Value={index}", 0, null, null))];
+            KustoDocument[] documents = [
+                .. Enumerable.Range(1, 12).Select(index =>
+                new KustoDocument(Guid.NewGuid(), $"Investigation query {index}", $"print Value={index}", 0, null, null)),
+            ];
             StubKustoDocumentStore store = new() { Workspace = new KustoDocumentWorkspace(documents, documents[0].Id) };
             using RenderedWorkbench host = new(CreateViewModel(documentStore: store), width, height);
             Border tabs = host.View.FindControl<Border>("DocumentTabsBar")!;
@@ -323,10 +325,12 @@ public sealed partial class MainWindowViewModelTests
                     2,
                     RowCount,
                     new KustoQueryResult(
-                        [new KustoResultTable(
+                        [
+                            new KustoResultTable(
                             "PrimaryResult",
                             [new KustoResultColumn("Index", "long")],
-                            [.. Enumerable.Range(0, RowCount).Select(index => new KustoResultRow([index.ToString(System.Globalization.CultureInfo.InvariantCulture)]))])],
+                            [.. Enumerable.Range(0, RowCount).Select(index => new KustoResultRow([index.ToString(System.Globalization.CultureInfo.InvariantCulture)]))]),
+                        ],
                         TimeSpan.FromMilliseconds(12))),
             };
             MainWindowViewModel viewModel = CreateViewModel(
@@ -403,10 +407,12 @@ public sealed partial class MainWindowViewModelTests
                         3,
                         120,
                         new KustoQueryResult(
-                            [new KustoResultTable(
+                            [
+                                new KustoResultTable(
                                 "PrimaryResult",
                                 [new KustoResultColumn("Protocol", "string")],
-                                [.. Enumerable.Range(0, 120).Select(index => new KustoResultRow([$"P{index}"]))])],
+                                [.. Enumerable.Range(0, 120).Select(index => new KustoResultRow([$"P{index}"]))]),
+                            ],
                             TimeSpan.FromMilliseconds(12))),
                 },
                 localWorkspaceService: new StubKustoLocalWorkspaceService());

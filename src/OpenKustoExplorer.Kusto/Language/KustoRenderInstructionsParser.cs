@@ -16,14 +16,7 @@ public static class KustoRenderInstructionsParser
     public static (string QueryText, KustoVisualization? Visualization) Extract(string queryText)
     {
         ArgumentNullException.ThrowIfNull(queryText);
-        RenderOperator? render = null;
-        KustoCode.Parse(queryText).Syntax.WalkNodes(node =>
-        {
-            if (node is RenderOperator candidate)
-            {
-                render = candidate;
-            }
-        });
+        RenderOperator? render = FindTerminalRender(KustoCode.Parse(queryText).Syntax);
 
         if (render?.Parent is not PipeExpression pipe
             || !KustoVisualization.TryParseKind(render.ChartType.ValueText, out KustoVisualizationKind kind))
@@ -36,7 +29,9 @@ public static class KustoRenderInstructionsParser
         {
             if (node is NamedParameter parameter)
             {
-                properties[parameter.Name.SimpleName] = parameter.Expression.ToString().Trim().Trim('\'', '"');
+                properties[parameter.Name.SimpleName] = parameter.Expression is LiteralExpression { LiteralValueInfo.Value: string text }
+                    ? text
+                    : parameter.Expression.ToString().Trim().Trim('\'', '"');
             }
         });
         KustoVisualization visualization = new(
@@ -66,6 +61,27 @@ public static class KustoRenderInstructionsParser
             .Select(value => value.Trim('[', ']', '\'', '"')).ToArray() ?? [];
 
         double? Number(string name) => double.TryParse(Read(name), NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
-            && double.IsFinite(value) ? value : null;
+            && double.IsFinite(value)
+                ? value
+                : null;
+    }
+
+    private static RenderOperator? FindTerminalRender(SyntaxNode syntax)
+    {
+        // Only the final top-level expression produces the displayed result; renders in let bodies stay in place.
+        if (syntax is not QueryBlock block)
+        {
+            return null;
+        }
+
+        for (int index = block.Statements.Count - 1; index >= 0; index--)
+        {
+            if (block.Statements[index].Element is ExpressionStatement statement)
+            {
+                return statement.Expression is PipeExpression { Operator: RenderOperator render } ? render : null;
+            }
+        }
+
+        return null;
     }
 }

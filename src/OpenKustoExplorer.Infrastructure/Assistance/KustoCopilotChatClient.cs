@@ -6,6 +6,8 @@ using Microsoft.Extensions.AI;
 namespace OpenKustoExplorer.Infrastructure.Assistance;
 
 /// <summary>Adapts run-owned Copilot SDK turns while explicitly aborting work before canceled sessions detach.</summary>
+/// <param name="client">The authenticated host-owned Copilot client.</param>
+/// <param name="configure">Creates the hardened session configuration for each turn's options.</param>
 internal sealed class KustoCopilotChatClient(CopilotClient client, Func<ChatOptions?, SessionConfig> configure) : IChatClient
 {
     /// <inheritdoc />

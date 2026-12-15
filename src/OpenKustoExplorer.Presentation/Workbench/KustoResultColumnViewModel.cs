@@ -90,7 +90,11 @@ public sealed class KustoResultColumnViewModel : ObservableObject
     /// </summary>
     public KustoResultFilterOption SelectedFilterOption
     {
-        get => selectedFilterOption;
+        get
+        {
+            return selectedFilterOption;
+        }
+
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -110,7 +114,11 @@ public sealed class KustoResultColumnViewModel : ObservableObject
     /// </summary>
     public string FilterText
     {
-        get => filterText;
+        get
+        {
+            return filterText;
+        }
+
         set
         {
             value ??= string.Empty;
@@ -176,7 +184,11 @@ public sealed class KustoResultColumnViewModel : ObservableObject
     /// </summary>
     public KustoResultSortDirection SortDirection
     {
-        get => sortDirection;
+        get
+        {
+            return sortDirection;
+        }
+
         private set
         {
             if (SetProperty(ref sortDirection, value))
@@ -194,7 +206,11 @@ public sealed class KustoResultColumnViewModel : ObservableObject
     /// </summary>
     public int? SortPriority
     {
-        get => sortPriority;
+        get
+        {
+            return sortPriority;
+        }
+
         private set
         {
             if (SetProperty(ref sortPriority, value))

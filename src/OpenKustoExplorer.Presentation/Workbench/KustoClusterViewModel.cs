@@ -166,7 +166,11 @@ public sealed class KustoClusterViewModel : ObservableObject
     /// </summary>
     public bool IsRefreshing
     {
-        get => isRefreshing;
+        get
+        {
+            return isRefreshing;
+        }
+
         private set
         {
             if (SetProperty(ref isRefreshing, value))

@@ -187,8 +187,8 @@ public sealed class KustoLocoLocalQueryEngine : IDisposable
         KustoVisualization? visualization = KustoVisualization.TryParseKind(
             localResult.Visualization.ChartType,
             out KustoVisualizationKind kind)
-            ? new KustoVisualization(kind)
-            : null;
+                ? new KustoVisualization(kind)
+                : null;
 
         return new OkeQueryResult([table], localResult.QueryDuration, requestedVisualization ?? visualization);
     }

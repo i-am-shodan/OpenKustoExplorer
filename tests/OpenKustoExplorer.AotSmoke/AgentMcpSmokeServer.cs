@@ -40,7 +40,8 @@ internal static class AgentMcpSmokeServer
                             new Tool { Name = "wait", Description = "Wait for cancellation in the isolated fixture.", InputSchema = schema.RootElement.Clone() },
                         ],
                     }),
-                    CallToolHandler = (request, token) => request.Params?.Name == "wait" ? WaitAsync(token)
+                    CallToolHandler = (request, token) => request.Params?.Name == "wait"
+                        ? WaitAsync(token)
                         : ValueTask.FromResult(new CallToolResult { Content = [new TextContentBlock { Text = "Synthetic stdio reference." }] }),
                 },
             });

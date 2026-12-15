@@ -183,7 +183,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets a value indicating whether the start-recording dialog is visible.</summary>
     public bool IsRecordingDialogOpen
     {
-        get => isRecordingDialogOpen;
+        get
+        {
+            return isRecordingDialogOpen;
+        }
+
         private set
         {
             if (SetProperty(ref isRecordingDialogOpen, value))
@@ -196,7 +200,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets or sets a value indicating whether a recording appends to an existing session.</summary>
     public bool IsAppendMode
     {
-        get => isAppendMode;
+        get
+        {
+            return isAppendMode;
+        }
+
         set
         {
             if (SetProperty(ref isAppendMode, value))
@@ -209,7 +217,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets or sets the proposed new session name.</summary>
     public string NewSessionName
     {
-        get => newSessionName;
+        get
+        {
+            return newSessionName;
+        }
+
         set
         {
             if (SetProperty(ref newSessionName, value))
@@ -222,7 +234,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets or sets the existing session selected for append.</summary>
     public KustoRecordedSessionSummaryViewModel? SelectedAppendSession
     {
-        get => selectedAppendSession;
+        get
+        {
+            return selectedAppendSession;
+        }
+
         set
         {
             if (SetProperty(ref selectedAppendSession, value))
@@ -241,7 +257,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets the latest recording validation or persistence error.</summary>
     public string RecordingErrorText
     {
-        get => recordingErrorText;
+        get
+        {
+            return recordingErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref recordingErrorText, value))
@@ -257,7 +277,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets concise feedback for the latest recording operation.</summary>
     public string RecordingStatusText
     {
-        get => recordingStatusText;
+        get
+        {
+            return recordingStatusText;
+        }
+
         private set
         {
             if (SetProperty(ref recordingStatusText, value))
@@ -273,7 +297,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets a value indicating whether session data is loading.</summary>
     public bool IsLoading
     {
-        get => isLoading;
+        get
+        {
+            return isLoading;
+        }
+
         private set
         {
             if (SetProperty(ref isLoading, value))
@@ -292,7 +320,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets or sets the selected session catalog entry.</summary>
     public KustoRecordedSessionSummaryViewModel? SelectedSessionSummary
     {
-        get => selectedSessionSummary;
+        get
+        {
+            return selectedSessionSummary;
+        }
+
         set
         {
             if (SetProperty(ref selectedSessionSummary, value))
@@ -311,7 +343,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets the loaded selected session.</summary>
     public KustoRecordedSessionViewModel? SelectedSession
     {
-        get => selectedSession;
+        get
+        {
+            return selectedSession;
+        }
+
         private set
         {
             if (SetProperty(ref selectedSession, value))
@@ -334,7 +370,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets or sets the query whose retained result is displayed.</summary>
     public KustoRecordedExecutionViewModel? SelectedExecution
     {
-        get => SelectedSession?.SelectedExecution;
+        get
+        {
+            return SelectedSession?.SelectedExecution;
+        }
+
         set
         {
             if (SelectedSession is not null
@@ -358,7 +398,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets or sets the retained result table displayed for the selected query.</summary>
     public KustoRecordedResultTableViewModel? SelectedTable
     {
-        get => SelectedExecution?.SelectedTable;
+        get
+        {
+            return SelectedExecution?.SelectedTable;
+        }
+
         set
         {
             if (SelectedExecution is not null
@@ -437,7 +481,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets or sets the proposed recorded-query name.</summary>
     public string RenameExecutionName
     {
-        get => renameExecutionName;
+        get
+        {
+            return renameExecutionName;
+        }
+
         set
         {
             if (SetProperty(ref renameExecutionName, value))
@@ -451,7 +499,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets the latest recorded-query rename error.</summary>
     public string RenameExecutionErrorText
     {
-        get => renameExecutionErrorText;
+        get
+        {
+            return renameExecutionErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref renameExecutionErrorText, value))
@@ -530,7 +582,11 @@ public sealed class KustoRecordingWorkspaceViewModel : ObservableObject
     /// <summary>Gets the latest generated KQL text.</summary>
     public string GeneratedQueryText
     {
-        get => generatedQueryText;
+        get
+        {
+            return generatedQueryText;
+        }
+
         private set
         {
             if (SetProperty(ref generatedQueryText, value))

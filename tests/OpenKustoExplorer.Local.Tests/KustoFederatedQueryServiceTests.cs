@@ -57,10 +57,12 @@ public sealed class KustoFederatedQueryServiceTests
             StubRemoteQueryService remote = new()
             {
                 Result = new KustoQueryResult(
-                    [new KustoResultTable(
+                    [
+                        new KustoResultTable(
                         "PrimaryResult",
                         [new("IPAddress", "string"), new("Protocol", "string")],
-                        [new([remoteFirstValue, "HTTP"]), new(["203.0.113.42", "SSH"]), new(["198.51.100.10", "HTTPS"])])],
+                        [new([remoteFirstValue, "HTTP"]), new(["203.0.113.42", "SSH"]), new(["198.51.100.10", "HTTPS"])]),
+                    ],
                     TimeSpan.Zero,
                     completeness: scenario == "remote-limit" ? KustoQueryResultCompleteness.RecordLimitReached : KustoQueryResultCompleteness.Complete),
             };
@@ -129,10 +131,12 @@ public sealed class KustoFederatedQueryServiceTests
             await workspace.ReplaceTableAsync(new KustoLocalTable(
                 "Scratch",
                 "cves_for_edge",
-                [new KustoLocalColumn(
+                [
+                    new KustoLocalColumn(
                     "Line",
                     typeof(string),
-                    ["Edge reports CVE-2024-12345 and CVE-2024-99999"])]));
+                    ["Edge reports CVE-2024-12345 and CVE-2024-99999"]),
+                ]));
             KustoFederatedQueryService service = new(
                 new KustoFederatedQueryPlanner(),
                 new StringRemoteQueryService(),
@@ -280,12 +284,14 @@ public sealed class KustoFederatedQueryServiceTests
             return new KustoFederatedQueryPlan(
                 localDatabaseName,
                 "['LocalRows']",
-                [new KustoFederatedRemoteLeg(
+                [
+                    new KustoFederatedRemoteLeg(
                     "LocalRows",
                     new KustoQueryRequest(
                         new Uri("https://remote.kusto.windows.net"),
                         "Telemetry",
-                        "Events"))]);
+                        "Events")),
+                ]);
         }
 
         public bool TryPlan(

@@ -423,10 +423,12 @@ public sealed class KustoAgentRunToolsTests
         full += "source-tail";
         const string json = """{"nested":{"value":9007199254740993}}""";
         KustoQueryResult result = new(
-            [new KustoResultTable(
+            [
+                new KustoResultTable(
                 "Primary",
                 [new("Value", "string"), new("Payload", "dynamic"), new("Missing", "string")],
-                [new KustoResultRow([new KustoResultValue(full, null, false), new KustoResultValue(json, json, false), new KustoResultValue(string.Empty, "null", true)])])],
+                [new KustoResultRow([new KustoResultValue(full, null, false), new KustoResultValue(json, json, false), new KustoResultValue(string.Empty, "null", true)])]),
+            ],
             TimeSpan.Zero);
         using KustoAgentRunTools tools = new(CreateRequest(), (_, _) => Task.FromResult(Schema), (_, _, _) => Task.FromResult(result));
         await ExecuteAsync(tools);

@@ -52,7 +52,31 @@ const paint = page => page.evaluate(() => new Promise(resolve => {
   requestAnimationFrame(() => requestAnimationFrame(resolve));
 }));
 
+const isRendered = bytes => {
+  try {
+    assertNonBlankScreenshot(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// WebKit can present Avalonia frames late, including a blank first frame after the fixture reports ready.
+const screenshotRenderedCanvas = async (page, actualPath) => {
+  const deadline = Date.now() + 10000;
+  let actual = await page.screenshot({ path: actualPath, animations: "disabled" });
+  while (!isRendered(actual) && Date.now() < deadline) {
+    await page.waitForTimeout(250);
+    await paint(page);
+    actual = await page.screenshot({ path: actualPath, animations: "disabled" });
+  }
+
+  return actual;
+};
+
 const capture = async (page, engine, viewport, state) => {
+  // Let a late frame painted before the fixture became ready be replaced.
+  await page.waitForTimeout(500);
   await paint(page);
   const name = `${viewport.width}x${viewport.height}-${state}.png`;
   const actualPath = path.join(artifactDirectory, `${engine}-${name}`);
@@ -61,7 +85,7 @@ const capture = async (page, engine, viewport, state) => {
   const bounds = await canvas.boundingBox();
   assert.ok(bounds && bounds.width >= viewport.width * 0.9 && bounds.height >= viewport.height * 0.9,
     `${engine} ${name}: the workbench canvas is incorrectly framed.`);
-  const actual = await page.screenshot({ path: actualPath, animations: "disabled" });
+  const actual = await screenshotRenderedCanvas(page, actualPath);
   assertNonBlankScreenshot(actual, `${engine} ${name}`);
   if (values.update) {
     fs.mkdirSync(path.dirname(baselinePath), { recursive: true });
