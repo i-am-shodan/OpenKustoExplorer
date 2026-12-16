@@ -333,6 +333,37 @@ public sealed class KustoVisualizationGalleryTests(WorkbenchTestSession rendered
             CancellationToken.None);
     }
 
+    /// <summary>Verifies a bound pivot survives the view scoping its own controls to the pivot state.</summary>
+    /// <returns>A task that completes after the bound pivot surface is rendered.</returns>
+    [Fact]
+    public async Task BoundTimePivotKeepsItsSourceAndRendersTimeline()
+    {
+        List<(KustoVisualizationDescriptor Descriptor, KustoVisualizationViewModel Visualization)> samples = await CreateSamplesAsync();
+        KustoVisualizationViewModel visualization = samples.Single(sample => sample.Descriptor.Kind == KustoVisualizationKind.TimePivot).Visualization;
+        await renderedSession.Session.Dispatch(
+            () =>
+        {
+            KustoTimePivotView view = new() { Background = Brushes.White };
+            view.Bind(KustoTimePivotView.PivotProperty, new Avalonia.Data.Binding(nameof(KustoVisualizationViewModel.TimePivot)));
+            Window window = new() { DataContext = visualization, Content = view, Width = 1024, Height = 480, WindowDecorations = WindowDecorations.None };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Same(visualization.TimePivot, view.Pivot);
+                Assert.Same(visualization, view.DataContext);
+                Assert.NotEmpty(view.GetVisualDescendants().OfType<KustoTimePivotTimeline>());
+                ComboBox start = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>(), control => Avalonia.Automation.AutomationProperties.GetName(control) == "Time pivot start column");
+                Assert.Equal("StartTime", start.SelectedItem);
+            }
+            finally
+            {
+                window.Close();
+            }
+        },
+            CancellationToken.None);
+    }
+
     private static async Task<List<(KustoVisualizationDescriptor Descriptor, KustoVisualizationViewModel Visualization)>> CreateSamplesAsync()
     {
         using KustoLocoLocalQueryEngine engine = new();

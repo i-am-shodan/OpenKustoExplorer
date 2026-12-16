@@ -379,6 +379,8 @@ const verifyDashboardTimeRange = async viewport => {
     await page.keyboard.press("Enter");
     await invokeFixtureAction(page, "create-dashboard");
     await page.keyboard.press("Enter");
+    await invokeFixtureAction(page, "dashboard-name");
+    await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type(`Parity smoke ${viewport.width}`);
     await page.keyboard.press("Enter");
     await invokeFixtureAction(page, "dashboard-time-range");

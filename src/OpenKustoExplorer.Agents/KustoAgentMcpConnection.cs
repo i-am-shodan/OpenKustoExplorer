@@ -159,7 +159,7 @@ public sealed class KustoAgentMcpConnection : IAsyncDisposable
             await errors.ConfigureAwait(false);
             lifetime.Dispose();
             child.Dispose();
-            Directory.Delete(directory, true);
+            await DeleteWorkingDirectoryAsync(directory).ConfigureAwait(false);
             throw;
         }
     }
@@ -247,6 +247,33 @@ public sealed class KustoAgentMcpConnection : IAsyncDisposable
         }
     }
 
+    // Windows can release a terminated child's working-directory handle shortly after the exit is observed.
+    private static async Task DeleteWorkingDirectoryAsync(string directory)
+    {
+        for (int attempt = 1; attempt < 20; attempt++)
+        {
+            try
+            {
+                DeleteDirectoryIfPresent(directory);
+                return;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100)).ConfigureAwait(false);
+            }
+        }
+
+        DeleteDirectoryIfPresent(directory);
+    }
+
+    private static void DeleteDirectoryIfPresent(string directory)
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
     private async Task DisposeCoreAsync()
     {
         Task cancellation = shutdown.CancelAsync();
@@ -264,9 +291,9 @@ public sealed class KustoAgentMcpConnection : IAsyncDisposable
             finally
             {
                 shutdown.Dispose();
-                if (workingDirectory is not null && Directory.Exists(workingDirectory))
+                if (workingDirectory is not null)
                 {
-                    Directory.Delete(workingDirectory, true);
+                    await DeleteWorkingDirectoryAsync(workingDirectory).ConfigureAwait(false);
                 }
             }
         }

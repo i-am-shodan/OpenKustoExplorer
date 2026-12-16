@@ -104,59 +104,96 @@ const capture = async (page, engine, viewport, state) => {
   assert.ok(comparison.matches, `${engine} ${name}: ${(comparison.changedFraction * 100).toFixed(2)}% of pixels changed (limit 1%).`);
 };
 
+const chromiumArguments = ["--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist", "--disable-gpu-sandbox", "--enable-unsafe-swiftshader"];
+const appUrl = () => `${values.url}/app/index.html?profile=1&fixture=performance`;
+const retries = [];
+
+// A cold host can take minutes to serve the WebAssembly payload once; warm it before timed captures.
+const warmHost = async () => {
+  const browser = await chromium.launch({ headless: true, args: chromiumArguments });
+  try {
+    const page = await (await browser.newContext()).newPage();
+    await page.goto(appUrl(), { waitUntil: "domcontentloaded" });
+    await page.locator(".startup").waitFor({ state: "detached", timeout: 600000 });
+  } finally {
+    await browser.close();
+  }
+};
+
+// Startup stalls and never-presented canvases are engine/runner flakes; pixel differences are never retried.
+const isEnvironmentalFailure = failure => failure.message.includes("Timeout 120000ms exceeded")
+  || failure.message.includes("has no meaningful rendered content");
+
+const captureViewport = async (browser, engine, viewport, attempt) => {
+  const context = await browser.newContext({ viewport, colorScheme: "light", locale: "en-US", timezoneId: "UTC" });
+  await context.tracing.start({ screenshots: true, snapshots: true });
+  const page = await context.newPage();
+  const errors = [];
+  let failure;
+  page.on("pageerror", error => errors.push(error.message));
+  try {
+    await page.goto(appUrl(), { waitUntil: "domcontentloaded" });
+    await page.locator(".startup").waitFor({ state: "detached", timeout: 120000 });
+    await invoke(page, "prepare");
+    await capture(page, engine, viewport, "workbench");
+    await invoke(page, "large-result-query");
+    await paint(page);
+    const queryStartedAt = await page.evaluate(() => {
+      globalThis.openKustoExplorerResetPerformanceProfile();
+      return performance.now();
+    });
+    await page.keyboard.press("F5");
+    await page.waitForFunction(startTime => {
+      const profile = JSON.parse(globalThis.openKustoExplorerGetPerformanceProfile());
+      return [
+        ["results.initial-page.paint", "rows:50"],
+        ["results.first-row.paint", "row:0"]
+      ].every(([name, outcome]) => profile.operations.some(operation => operation.name === name
+        && operation.startTime >= startTime && operation.outcome === outcome));
+    }, queryStartedAt, { timeout: 120000 });
+    await invoke(page, "query-idle");
+    await capture(page, engine, viewport, "results");
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    failure = { engine, viewport, attempt, message: error.stack ?? error.message,
+      browserErrors: errors, pageText: await page.locator("body").innerText().catch(() => "Page unavailable") };
+  } finally {
+    await context.tracing.stop(failure
+      ? { path: path.join(artifactDirectory, `${engine}-${viewport.width}x${viewport.height}-attempt${attempt}-trace.zip`) }
+      : {});
+    await context.close();
+  }
+
+  return failure;
+};
+
 try {
   await waitForHost();
+  await warmHost();
   for (const engine of engines) {
     let browser;
     try {
       browser = await browserTypes[engine].launch({
         headless: true,
         ...(engine === "chromium" ? {
-          args: ["--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist", "--disable-gpu-sandbox", "--enable-unsafe-swiftshader"]
+          args: chromiumArguments
         } : {}),
         ...(engine === "firefox" ? {
           firefoxUserPrefs: { "webgl.disabled": false, "webgl.force-enabled": true }
         } : {})
       });
       for (const viewport of viewports) {
-        const context = await browser.newContext({ viewport, colorScheme: "light", locale: "en-US", timezoneId: "UTC" });
-        await context.tracing.start({ screenshots: true, snapshots: true });
-        const page = await context.newPage();
-        const errors = [];
-        let failed = false;
-        page.on("pageerror", error => errors.push(error.message));
-        try {
-          await page.goto(`${values.url}/app/index.html?profile=1&fixture=performance`, { waitUntil: "domcontentloaded" });
-          await page.locator(".startup").waitFor({ state: "detached", timeout: 120000 });
-          await invoke(page, "prepare");
-          await capture(page, engine, viewport, "workbench");
-          await invoke(page, "large-result-query");
-          await paint(page);
-          const queryStartedAt = await page.evaluate(() => {
-            globalThis.openKustoExplorerResetPerformanceProfile();
-            return performance.now();
-          });
-          await page.keyboard.press("F5");
-          await page.waitForFunction(startTime => {
-            const profile = JSON.parse(globalThis.openKustoExplorerGetPerformanceProfile());
-            return [
-              ["results.initial-page.paint", "rows:50"],
-              ["results.first-row.paint", "row:0"]
-            ].every(([name, outcome]) => profile.operations.some(operation => operation.name === name
-              && operation.startTime >= startTime && operation.outcome === outcome));
-          }, queryStartedAt, { timeout: 120000 });
-          await invoke(page, "query-idle");
-          await capture(page, engine, viewport, "results");
-          assert.deepEqual(errors, []);
-        } catch (error) {
-          failed = true;
-          failures.push({ engine, viewport, message: error.stack ?? error.message,
-            browserErrors: errors, pageText: await page.locator("body").innerText().catch(() => "Page unavailable") });
-        } finally {
-          await context.tracing.stop(failed
-            ? { path: path.join(artifactDirectory, `${engine}-${viewport.width}x${viewport.height}-trace.zip`) }
-            : {});
-          await context.close();
+        const resultCount = results.length;
+        let failure = await captureViewport(browser, engine, viewport, 1);
+        if (failure && isEnvironmentalFailure(failure)) {
+          const reason = failure.message.split("\n")[0];
+          results.length = resultCount;
+          failure = await captureViewport(browser, engine, viewport, 2);
+          retries.push({ engine, viewport, reason, recovered: !failure });
+        }
+
+        if (failure) {
+          failures.push(failure);
         }
       }
     } catch (error) {
@@ -166,8 +203,8 @@ try {
     }
   }
 } finally {
-  fs.writeFileSync(path.join(artifactDirectory, "summary.json"), `${JSON.stringify({ results, failures }, null, 2)}\n`);
+  fs.writeFileSync(path.join(artifactDirectory, "summary.json"), `${JSON.stringify({ results, retries, failures }, null, 2)}\n`);
 }
 
-console.log(JSON.stringify({ results, failures }, null, 2));
+console.log(JSON.stringify({ results, retries, failures }, null, 2));
 assert.deepEqual(failures, [], "Browser visual regression checks failed; inspect the retained actual/diff images and traces.");

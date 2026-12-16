@@ -35,7 +35,12 @@ public sealed partial class KustoTimePivotView : UserControl
         base.OnPropertyChanged(change);
         if (change.Property == PivotProperty)
         {
-            DataContext = Pivot;
+            // Scope only the content: replacing this control's DataContext would re-evaluate and clear a bound Pivot.
+            if (this.FindControl<Grid>("PivotRoot") is Grid root)
+            {
+                root.DataContext = Pivot;
+            }
+
             Pivot?.SetViewportWidth(Math.Max(1, Bounds.Width - 150));
         }
     }

@@ -1194,6 +1194,9 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             "copilot-prompt" => copilotPrompt,
             "copilot-send" => this.FindControl<Button>("CopilotSendButton"),
             "dashboard" => dashboardButton,
+            "dashboard-name" => this.GetVisualDescendants()
+                .OfType<TextBox>()
+                .FirstOrDefault(item => AutomationProperties.GetName(item) == "Dashboard name"),
             "dashboard-time-range" => this.FindControl<ComboBox>("DashboardTimeRangeSelector"),
             "editor" => queryEditor,
             "explorer-collapse" => this.FindControl<Button>("ExplorerCollapseButton"),

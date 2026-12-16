@@ -6,7 +6,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="clr-namespace:OpenKustoExplorer.Desktop.Controls"
     xmlns:presentation="clr-namespace:OpenKustoExplorer.Presentation.Workbench;assembly=OpenKustoExplorer.Presentation">
-  <Grid RowDefinitions="Auto,Auto,Auto,2*,Auto,*,Auto" RowSpacing="5">
+  <Grid x:Name="PivotRoot" RowDefinitions="Auto,Auto,Auto,2*,Auto,*,Auto" RowSpacing="5">
     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
       <StackPanel Orientation="Horizontal" Spacing="6">
         <TextBlock Text="Start" VerticalAlignment="Center" Classes="tertiary" />

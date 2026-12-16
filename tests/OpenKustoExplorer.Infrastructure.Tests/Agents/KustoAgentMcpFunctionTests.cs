@@ -225,6 +225,14 @@ public sealed class KustoAgentMcpFunctionTests
         try
         {
             Environment.SetEnvironmentVariable("OKE_MCP_PARENT_ONLY", "must-not-be-inherited");
+            JsonObject environmentReferences = new() { ["OKE_MCP_FIXTURE_SECRET"] = "OKE_MCP_TEST_ONLY" };
+            string? dotnetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
+            if (!string.IsNullOrEmpty(dotnetRoot))
+            {
+                // The framework-dependent fixture needs a non-default SDK location (for example setup-dotnet on macOS).
+                environmentReferences["DOTNET_ROOT"] = "OKE_MCP_TEST_DOTNET_ROOT";
+            }
+
             JsonObject definition = new()
             {
                 ["id"] = "stdio-fixture",
@@ -233,12 +241,22 @@ public sealed class KustoAgentMcpFunctionTests
                 ["command"] = executable,
                 ["arguments"] = new JsonArray("--agent-mcp-fixture", receipt),
                 ["tools"] = new JsonArray("lookup", "wait"),
-                ["environmentReferences"] = new JsonObject { ["OKE_MCP_FIXTURE_SECRET"] = "OKE_MCP_TEST_ONLY" },
+                ["environmentReferences"] = environmentReferences,
             };
             KustoAgentMcpProfile profile = KustoAgentMcpProfile.Parse(definition.ToJsonString(), allowStdio: true);
             string hash = Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(executable)));
             using CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(20));
-            connection = await KustoAgentMcpConnection.ConnectStdioAsync(profile, true, hash, reference => reference == "OKE_MCP_TEST_ONLY" ? "synthetic-stdio-only" : null, lifetime.Token);
+            connection = await KustoAgentMcpConnection.ConnectStdioAsync(
+                profile,
+                true,
+                hash,
+                reference => reference switch
+                {
+                    "OKE_MCP_TEST_ONLY" => "synthetic-stdio-only",
+                    "OKE_MCP_TEST_DOTNET_ROOT" => dotnetRoot,
+                    _ => null,
+                },
+                lifetime.Token);
             using JsonDocument startup = JsonDocument.Parse(await File.ReadAllTextAsync(receipt));
             child = Process.GetProcessById(startup.RootElement.GetProperty("processId").GetInt32());
             workingDirectory = startup.RootElement.GetProperty("directory").GetString();
