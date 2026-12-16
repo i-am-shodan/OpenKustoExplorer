@@ -535,6 +535,56 @@ public sealed class KustoAgentRunViewModelTests
         Assert.Equal("Denied", approval.Outcome);
     }
 
+    /// <summary>
+    /// Verifies a denied action keeps its outcome when the UI context runs posted work out of order.
+    /// </summary>
+    /// <returns>A task that completes after the denied action is resolved.</returns>
+    [Fact]
+    public async Task DeniedActionOutcomeDoesNotDependOnPostedWorkOrder()
+    {
+        StubAgentService service = new() { RequireApproval = true };
+        ReversingSynchronizationContext context = new();
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(context);
+        KustoAgentRunViewModel viewModel;
+        try
+        {
+            viewModel = Create(service);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        using (viewModel)
+        {
+            Prepare(viewModel);
+            context.RunPending();
+            Task run;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try
+            {
+                // Run continuations also flow through the reversing context, so nothing advances unpumped.
+                run = viewModel.RunCommand.ExecuteAsync(null);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+
+            await PumpUntilAsync(context, () => viewModel.HasPendingApproval);
+
+            viewModel.DenyCommand.Execute(null);
+            await PumpUntilAsync(context, () => run.IsCompleted);
+            await run;
+            context.RunPending();
+
+            KustoAgentChatMessageViewModel approval = Assert.Single(viewModel.Messages, message => message.Role == "Approval required");
+            Assert.False(approval.IsPending);
+            Assert.Equal("Denied", approval.Outcome);
+        }
+    }
+
     /// <summary>Verifies invalid time bounds never reach the provider and leave controls usable.</summary>
     /// <param name="hours">The invalid user input.</param>
     /// <returns>A task that completes after validation denies the run.</returns>
@@ -1060,6 +1110,46 @@ public sealed class KustoAgentRunViewModelTests
         table.IsSelected = true;
         table.SelectedTimestampColumn = "Timestamp";
         viewModel.Goal = "Build a dashboard.";
+    }
+
+    private static async Task PumpUntilAsync(ReversingSynchronizationContext context, Func<bool> condition)
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            context.RunPending();
+            await Task.Delay(10, timeout.Token);
+        }
+    }
+
+    /// <summary>Runs posted UI work only when pumped, newest first, to expose order-dependent updates.</summary>
+    private sealed class ReversingSynchronizationContext : SynchronizationContext
+    {
+        private readonly Lock gate = new();
+        private readonly List<(SendOrPostCallback Callback, object? State)> posted = [];
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            lock (gate)
+            {
+                posted.Add((d, state));
+            }
+        }
+
+        public void RunPending()
+        {
+            (SendOrPostCallback Callback, object? State)[] batch;
+            lock (gate)
+            {
+                batch = [.. posted];
+                posted.Clear();
+            }
+
+            for (int index = batch.Length - 1; index >= 0; index--)
+            {
+                batch[index].Callback(batch[index].State);
+            }
+        }
     }
 
     private sealed class MemoryHistory : IKustoAgentHistory

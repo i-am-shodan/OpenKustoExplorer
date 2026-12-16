@@ -34,7 +34,6 @@ public sealed class KustoAgentRunViewModel : ObservableObject, IDisposable
     private readonly HashSet<string> withheldContext = new(StringComparer.Ordinal);
     private Channel<string> steering = Channel.CreateBounded<string>(8);
     private TaskCompletionSource<bool>? pendingApproval;
-    private KustoAgentChatMessageViewModel? pendingApprovalMessage;
     private TaskCompletionSource<string>? pendingQuestion;
     private KustoAgentQuestionViewModel? currentQuestion;
     private string input = string.Empty;
@@ -931,34 +930,35 @@ public sealed class KustoAgentRunViewModel : ObservableObject, IDisposable
 
         await approvalGate.Writer.WriteAsync(true, cancellationToken).ConfigureAwait(false);
         TaskCompletionSource<bool> decision = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        KustoAgentChatMessageViewModel message = new("Approval required", detail, isPending: true);
         OnUi(() =>
         {
             pendingApproval = decision;
             ApprovalText = detail;
             StatusText = "Approval required";
-            pendingApprovalMessage = new KustoAgentChatMessageViewModel("Approval required", detail, isPending: true);
-            Messages.Add(pendingApprovalMessage);
+            Messages.Add(message);
             OnPropertyChanged(nameof(HasPendingApproval));
             NotifyCommands();
         });
+        string outcome = "Canceled";
         try
         {
             bool approved = await decision.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-            OnUi(() => pendingApprovalMessage?.Complete(approved ? "Approved" : "Denied"));
+            outcome = approved ? "Approved" : "Denied";
             return approved;
         }
         finally
         {
+            // Resolve the outcome in the same UI action as the cleanup so posted work cannot reorder them.
             OnUi(() =>
             {
+                if (message.IsPending)
+                {
+                    message.Complete(outcome);
+                }
+
                 if (ReferenceEquals(pendingApproval, decision))
                 {
-                    if (pendingApprovalMessage?.IsPending == true)
-                    {
-                        pendingApprovalMessage.Complete("Canceled");
-                    }
-
-                    pendingApprovalMessage = null;
                     pendingApproval = null;
                     ApprovalText = string.Empty;
                     OnPropertyChanged(nameof(HasPendingApproval));
