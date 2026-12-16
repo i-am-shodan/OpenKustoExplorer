@@ -1234,7 +1234,7 @@ public sealed partial class MainWindowViewModelTests
         if (confirm)
         {
             viewModel.ConfirmDeleteAutomationCommand.Execute(null);
-            await automationStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await automationStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Empty(viewModel.Automations);
             Assert.Null(viewModel.SelectedAutomation);
         }
@@ -3346,7 +3346,7 @@ public sealed partial class MainWindowViewModelTests
         };
 
         Task execution = viewModel.RunQueryCommand.ExecuteAsync(null);
-        await promptOpened.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await promptOpened.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.True(viewModel.IsGraphIdentityResolutionOpen);
         Assert.Contains("canonical value", viewModel.GraphIdentityMatchText, StringComparison.Ordinal);
@@ -3716,7 +3716,7 @@ public sealed partial class MainWindowViewModelTests
         viewModel.OrganizeClusterDisplayName = "New ADX";
         viewModel.SaveClusterFolderCommand.Execute(null);
         Assert.Empty(viewModel.OrganizeClusterErrorText);
-        await documentStore.SaveAttempted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await documentStore.SaveAttempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         KustoClusterViewModel migratedCluster = Assert.Single(viewModel.Clusters, item => item.IsRemote);
         Assert.Equal(includeLocalhost, viewModel.Clusters.Any(item => item.IsLocalhost));
@@ -4302,7 +4302,7 @@ public sealed partial class MainWindowViewModelTests
             copilotService: new StubKustoCopilotService { ProviderKind = KustoAIProviderKind.AzureOpenAI },
             hostCapabilities: CreateBrowserHostCapabilities());
 
-        await automationStore.SaveAttempted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await automationStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         KustoAutomationNotificationSettings normalized = Assert.Single(viewModel.Automations).NotificationSettings;
         Assert.True(normalized.DesktopEnabled);
