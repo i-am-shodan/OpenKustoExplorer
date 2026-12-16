@@ -56,6 +56,23 @@ const invokeFixtureAction = async (page, target, timeout = 30000) => {
   }
 };
 
+// On CI, an Enter pressed straight after a fixture moves focus is occasionally not delivered to Avalonia;
+// re-focus and press again until the expected follow-up target appears.
+const activateUntil = async (page, focusTarget, readyTarget, attempts = 3) => {
+  for (let attempt = 1; ; attempt++) {
+    await invokeFixtureAction(page, focusTarget);
+    await page.keyboard.press("Enter");
+    try {
+      await invokeFixtureAction(page, readyTarget, 10000);
+      return;
+    } catch (error) {
+      if (attempt >= attempts) {
+        throw error;
+      }
+    }
+  }
+};
+
 const verifyShardDialog = async viewport => {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
@@ -375,11 +392,8 @@ const verifyDashboardTimeRange = async viewport => {
         && bounds.height >= viewport.height * 0.9,
       `The ${viewport.width}x${viewport.height} Avalonia canvas is not correctly framed.`);
 
-    await invokeFixtureAction(page, "dashboard");
-    await page.keyboard.press("Enter");
-    await invokeFixtureAction(page, "create-dashboard");
-    await page.keyboard.press("Enter");
-    await invokeFixtureAction(page, "dashboard-name");
+    await activateUntil(page, "dashboard", "create-dashboard");
+    await activateUntil(page, "create-dashboard", "dashboard-name");
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type(`Parity smoke ${viewport.width}`);
     await page.keyboard.press("Enter");
