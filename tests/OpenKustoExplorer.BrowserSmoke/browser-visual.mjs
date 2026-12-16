@@ -52,28 +52,6 @@ const paint = page => page.evaluate(() => new Promise(resolve => {
   requestAnimationFrame(() => requestAnimationFrame(resolve));
 }));
 
-const isRendered = bytes => {
-  try {
-    assertNonBlankScreenshot(bytes);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-// WebKit can present Avalonia frames late, including a blank first frame after the fixture reports ready.
-const screenshotRenderedCanvas = async (page, actualPath) => {
-  const deadline = Date.now() + 10000;
-  let actual = await page.screenshot({ path: actualPath, animations: "disabled" });
-  while (!isRendered(actual) && Date.now() < deadline) {
-    await page.waitForTimeout(250);
-    await paint(page);
-    actual = await page.screenshot({ path: actualPath, animations: "disabled" });
-  }
-
-  return actual;
-};
-
 const capture = async (page, engine, viewport, state) => {
   // Let a late frame painted before the fixture became ready be replaced.
   await page.waitForTimeout(500);
@@ -85,7 +63,7 @@ const capture = async (page, engine, viewport, state) => {
   const bounds = await canvas.boundingBox();
   assert.ok(bounds && bounds.width >= viewport.width * 0.9 && bounds.height >= viewport.height * 0.9,
     `${engine} ${name}: the workbench canvas is incorrectly framed.`);
-  const actual = await screenshotRenderedCanvas(page, actualPath);
+  const actual = await page.screenshot({ path: actualPath, animations: "disabled" });
   assertNonBlankScreenshot(actual, `${engine} ${name}`);
   if (values.update) {
     fs.mkdirSync(path.dirname(baselinePath), { recursive: true });
@@ -120,9 +98,8 @@ const warmHost = async () => {
   }
 };
 
-// Startup stalls and never-presented canvases are engine/runner flakes; pixel differences are never retried.
-const isEnvironmentalFailure = failure => failure.message.includes("Timeout 120000ms exceeded")
-  || failure.message.includes("has no meaningful rendered content");
+// A startup stall is a runner flake; blank canvases and pixel differences are product regressions and are never retried.
+const isEnvironmentalFailure = failure => failure.message.includes("Timeout 120000ms exceeded");
 
 const captureViewport = async (browser, engine, viewport, attempt) => {
   const context = await browser.newContext({ viewport, colorScheme: "light", locale: "en-US", timezoneId: "UTC" });

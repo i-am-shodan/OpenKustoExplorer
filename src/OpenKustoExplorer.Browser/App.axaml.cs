@@ -1,5 +1,6 @@
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using OpenKustoExplorer.Desktop;
 
 namespace OpenKustoExplorer.Browser;
 
@@ -23,7 +24,9 @@ public sealed class App : Avalonia.Application
         if (ApplicationLifetime is ISingleViewApplicationLifetime singleViewLifetime)
         {
             BrowserInterop.MarkPerformance("workbench.create.start");
-            singleViewLifetime.MainView = BrowserWorkbenchFactory.Create(this, Program.BootstrapContext);
+            WorkbenchView workbench = BrowserWorkbenchFactory.Create(this, Program.BootstrapContext);
+            BrowserCanvasPresentation.Attach(workbench);
+            singleViewLifetime.MainView = workbench;
             BrowserInterop.MarkPerformance("workbench.create.complete");
         }
 
