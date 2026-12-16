@@ -99,7 +99,9 @@ const warmHost = async () => {
 };
 
 // A startup stall is a runner flake; blank canvases and pixel differences are product regressions and are never retried.
-const isEnvironmentalFailure = failure => failure.message.includes("Timeout 120000ms exceeded");
+const startupTimeout = 300000;
+const isEnvironmentalFailure = failure => failure.message.includes(`Timeout ${startupTimeout}ms exceeded`)
+  && failure.message.includes("waiting for locator('.startup') to be detached");
 
 const captureViewport = async (browser, engine, viewport, attempt) => {
   const context = await browser.newContext({ viewport, colorScheme: "light", locale: "en-US", timezoneId: "UTC" });
@@ -110,7 +112,8 @@ const captureViewport = async (browser, engine, viewport, attempt) => {
   page.on("pageerror", error => errors.push(error.message));
   try {
     await page.goto(appUrl(), { waitUntil: "domcontentloaded" });
-    await page.locator(".startup").waitFor({ state: "detached", timeout: 120000 });
+    // Each context has its own HTTP cache, and slow runners can take minutes to serve the WebAssembly payload.
+    await page.locator(".startup").waitFor({ state: "detached", timeout: startupTimeout });
     await invoke(page, "prepare");
     await capture(page, engine, viewport, "workbench");
     await invoke(page, "large-result-query");

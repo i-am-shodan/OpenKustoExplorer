@@ -1162,16 +1162,28 @@ public sealed partial class MainWindowViewModelTests
             SaveException = new IOException("Disk is full."),
         };
         MainWindowViewModel viewModel = CreateViewModel(documentStore: documentStore);
+        TaskCompletionSource errorShown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource errorCleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The store fault reaches the view model after the attempt is observed, so wait for the published state.
+        viewModel.PropertyChanged += (_, arguments) =>
+        {
+            if (arguments.PropertyName == nameof(MainWindowViewModel.HasPersistenceError))
+            {
+                (viewModel.HasPersistenceError ? errorShown : errorCleared).TrySetResult();
+            }
+        };
 
         viewModel.QueryText = "print 'keep me'";
-        await documentStore.SaveAttempted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await errorShown.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(viewModel.HasPersistenceError);
         Assert.Contains("Disk is full", viewModel.PersistenceErrorText, StringComparison.Ordinal);
 
         documentStore.SaveException = null;
         viewModel.RetryPersistenceCommand.Execute(null);
-        await documentStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await documentStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await errorCleared.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.False(viewModel.HasPersistenceError);
         Assert.Equal("print 'keep me'", Assert.Single(documentStore.SavedWorkspace!.Documents).Text);

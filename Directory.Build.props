@@ -17,6 +17,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Deterministic>true</Deterministic>
     <IsAotCompatible>true</IsAotCompatible>
+    <!-- Avalonia 12.2 Release builds otherwise emit XAML helper names with control characters that break coverage reports. -->
+    <AvaloniaXamlIlCompactHelperNames>false</AvaloniaXamlIlCompactHelperNames>
   </PropertyGroup>
 
   <ItemGroup>
