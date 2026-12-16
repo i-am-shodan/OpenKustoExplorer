@@ -95,7 +95,7 @@ const warmHost = async () => {
   const browser = await chromium.launch({ headless: true, args: chromiumArguments });
   try {
     while (true) {
-      const context = await browser.newContext();
+      const context = await browser.newContext({ viewport: viewports[0], colorScheme: "light", locale: "en-US", timezoneId: "UTC" });
       const startedAt = Date.now();
       try {
         const page = await context.newPage();
@@ -124,7 +124,9 @@ const isEnvironmentalFailure = failure => failure.message.includes(`Timeout ${st
 
 const captureViewport = async (browser, engine, viewport, attempt) => {
   const context = await browser.newContext({ viewport, colorScheme: "light", locale: "en-US", timezoneId: "UTC" });
-  await context.tracing.start({ screenshots: true, snapshots: true });
+  // Trace screenshots screencast every frame; with software WebGL on a CI runner that readback starved large
+  // Chromium pages for minutes. DOM snapshots plus a failure screenshot keep the diagnostics.
+  await context.tracing.start({ screenshots: false, snapshots: true });
   const page = await context.newPage();
   const errors = [];
   let failure;
@@ -156,6 +158,8 @@ const captureViewport = async (browser, engine, viewport, attempt) => {
   } catch (error) {
     failure = { engine, viewport, attempt, message: error.stack ?? error.message,
       browserErrors: errors, pageText: await page.locator("body").innerText().catch(() => "Page unavailable") };
+    await page.screenshot({ path: path.join(artifactDirectory, `${engine}-${viewport.width}x${viewport.height}-attempt${attempt}-failure.png`) })
+      .catch(() => undefined);
   } finally {
     await context.tracing.stop(failure
       ? { path: path.join(artifactDirectory, `${engine}-${viewport.width}x${viewport.height}-attempt${attempt}-trace.zip`) }
