@@ -85,14 +85,33 @@ const capture = async (page, engine, viewport, state) => {
 const chromiumArguments = ["--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist", "--disable-gpu-sandbox", "--enable-unsafe-swiftshader"];
 const appUrl = () => `${values.url}/app/index.html?profile=1&fixture=performance`;
 const retries = [];
+const warmups = [];
 
-// A cold host can take minutes to serve the WebAssembly payload once; warm it before timed captures.
+// Fresh Windows runners can be saturated for many minutes after the host and browsers first start.
+// Repeat cold loads until one is fast, so timed captures do not absorb that one-off contention.
 const warmHost = async () => {
+  const fastLoadMs = 90000;
+  const deadline = Date.now() + 900000;
   const browser = await chromium.launch({ headless: true, args: chromiumArguments });
   try {
-    const page = await (await browser.newContext()).newPage();
-    await page.goto(appUrl(), { waitUntil: "domcontentloaded" });
-    await page.locator(".startup").waitFor({ state: "detached", timeout: 600000 });
+    while (true) {
+      const context = await browser.newContext();
+      const startedAt = Date.now();
+      try {
+        const page = await context.newPage();
+        await page.goto(appUrl(), { waitUntil: "domcontentloaded" });
+        await page.locator(".startup").waitFor({ state: "detached", timeout: Math.max(1000, deadline - Date.now()) });
+      } finally {
+        await context.close();
+      }
+
+      const durationMs = Date.now() - startedAt;
+      warmups.push({ durationMs });
+      console.log(`Warm-up load ${warmups.length} completed in ${durationMs} ms.`);
+      if (durationMs <= fastLoadMs || Date.now() >= deadline) {
+        return;
+      }
+    }
   } finally {
     await browser.close();
   }
@@ -183,8 +202,8 @@ try {
     }
   }
 } finally {
-  fs.writeFileSync(path.join(artifactDirectory, "summary.json"), `${JSON.stringify({ results, retries, failures }, null, 2)}\n`);
+  fs.writeFileSync(path.join(artifactDirectory, "summary.json"), `${JSON.stringify({ warmups, results, retries, failures }, null, 2)}\n`);
 }
 
-console.log(JSON.stringify({ results, retries, failures }, null, 2));
+console.log(JSON.stringify({ warmups, results, retries, failures }, null, 2));
 assert.deepEqual(failures, [], "Browser visual regression checks failed; inspect the retained actual/diff images and traces.");

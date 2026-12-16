@@ -693,12 +693,18 @@ jobs:
   browser-visual:
     name: Browser visual regression
     runs-on: windows-latest
-    # Includes a cold-host warm-up and slow-runner startup allowances before timed captures.
-    timeout-minutes: 45
+    # Includes an adaptive cold-runner warm-up and slow-runner startup allowances before timed captures.
+    timeout-minutes: 50
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+
+      # Real-time scanning of freshly installed browsers and build output saturates the runner for minutes.
+      - name: Disable Defender real-time scanning
+        shell: pwsh
+        continue-on-error: true
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
 
       - name: Install .NET SDK
         uses: actions/setup-dotnet@v6
@@ -725,6 +731,7 @@ jobs:
       - name: Install supported visual engines
         working-directory: tests/OpenKustoExplorer.BrowserSmoke
         run: npx playwright install chromium webkit
+
 
       - name: Compare desktop and mobile baselines
         shell: pwsh
