@@ -76,48 +76,10 @@
             VerticalAlignment="Center"
             Orientation="Horizontal"
             Spacing="8">
-          <Border
-              x:Name="TabSearchContainer"
-              Width="320"
-              Height="34"
-              Background="{DynamicResource RaisedSurfaceBrush}"
-              BorderBrush="{DynamicResource ControlBoundaryBrush}"
-              BorderThickness="1"
-              CornerRadius="5">
-            <Grid ColumnDefinitions="34,*,30">
-              <LucideIcon
-                  Grid.Column="0"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Center"
-                  Kind="Search"
-                  Size="15"
-                  Foreground="{DynamicResource TextSecondaryBrush}" />
-              <TextBox
-                  x:Name="TabSearchBox"
-                  Grid.Column="1"
-                  Height="32"
-                  AutomationProperties.Name="Search all query tabs"
-                  Background="Transparent"
-                  BorderThickness="0"
-                  KeyDown="OnTabSearchKeyDown"
-                  Text="{Binding TabSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                  ToolTip.Tip="Search all tabs (Ctrl+Shift+F)"
-                  VerticalContentAlignment="Center"
-                  PlaceholderText="Search all tabs" />
-              <Button
-                  Grid.Column="2"
-                  Width="26"
-                  Height="26"
-                  VerticalAlignment="Center"
-                  AutomationProperties.Name="Clear tab search"
-                  Classes="treeAction"
-                  Command="{Binding CloseTabSearchCommand}"
-                  IsVisible="{Binding IsTabSearchOpen}"
-                  ToolTip.Tip="Clear search">
-                <LucideIcon Kind="X" Size="13" />
-              </Button>
-            </Grid>
-          </Border>
+          <controls:KustoTabSearchView
+              x:Name="TabSearch"
+              DataContext="{Binding TabSearch}"
+              SearchCompleted="OnTabSearchCompleted" />
           <Button
               x:Name="UpdateButton"
               Height="32"
@@ -197,51 +159,6 @@
       </Grid>
     </Border>
 
-    <Border
-        Grid.Row="0"
-        Grid.RowSpan="2"
-        ZIndex="90"
-        Width="420"
-        MaxHeight="430"
-        Margin="0,48,12,0"
-        Padding="8"
-        HorizontalAlignment="Right"
-        VerticalAlignment="Top"
-        Background="{DynamicResource RaisedSurfaceBrush}"
-        BorderBrush="{DynamicResource ControlBoundaryBrush}"
-        BorderThickness="1"
-        CornerRadius="6"
-        IsVisible="{Binding IsTabSearchOpen}">
-      <Grid RowDefinitions="34,*">
-        <Grid Grid.Row="0" Margin="6,0" ColumnDefinitions="*,Auto">
-          <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Across open tabs" />
-          <TextBlock Grid.Column="1" Classes="tertiary" VerticalAlignment="Center" FontSize="{DynamicResource TypeSmallSize}" Text="{Binding TabSearchSummary}" />
-        </Grid>
-        <ListBox
-            Grid.Row="1"
-            MaxHeight="370"
-            Background="Transparent"
-            BorderThickness="0"
-            IsVisible="{Binding HasTabSearchResults}"
-            ItemsSource="{Binding TabSearchResults}"
-            SelectionChanged="OnTabSearchSelectionChanged">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="presentation:KustoTabSearchResultViewModel">
-              <Grid MinWidth="374" Margin="7,4" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                <TextBlock FontSize="{DynamicResource TypeCompactSize}" FontWeight="SemiBold" Text="{Binding DocumentTitle}" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="1" Classes="tertiary" FontSize="{DynamicResource TypeMetadataSize}" Text="{Binding LocationText}" />
-                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" FontFamily="Cascadia Code, JetBrains Mono, Noto Sans Mono, monospace" FontSize="{DynamicResource TypeSmallSize}" Text="{Binding PreviewText}" TextTrimming="CharacterEllipsis" />
-              </Grid>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-        <StackPanel Grid.Row="1" Margin="18,28" HorizontalAlignment="Center" IsVisible="{Binding !HasTabSearchResults}" Spacing="6">
-          <LucideIcon HorizontalAlignment="Center" Kind="SearchX" Size="20" Foreground="{DynamicResource TextTertiaryBrush}" />
-          <TextBlock Classes="muted" Text="No matches across open tabs" />
-        </StackPanel>
-      </Grid>
-    </Border>
-
     <Grid Grid.Row="1" ColumnDefinitions="48,*,Auto">
       <Border
           Grid.Column="0"
@@ -295,6 +212,33 @@
                 ToolTip.Tip="Investigation graph">
               <LucideIcon Kind="GitGraph" Size="20" StrokeWidth="1.8" />
             </Button>
+            <Border
+                Height="1"
+                Margin="10,8"
+                Background="{DynamicResource DecorativeDividerBrush}"
+                IsVisible="{Binding IsQueryWorkbenchView}" />
+            <ToggleButton
+                x:Name="DocumentTabsToggleButton"
+                AutomationProperties.Name="Show query tabs"
+                Classes="activity"
+                IsChecked="True"
+                IsVisible="{Binding IsQueryWorkbenchView}"
+                ToolTip.Tip="Show or hide query tabs">
+              <LucideIcon Kind="PanelsTopLeft" Size="20" StrokeWidth="1.8" />
+            </ToggleButton>
+            <ToggleButton
+                x:Name="QueryToolbarToggleButton"
+                AutomationProperties.Name="Show query toolbar"
+                Classes="activity"
+                IsChecked="True"
+                IsVisible="{Binding IsQueryWorkbenchView}"
+                ToolTip.Tip="Show or hide query toolbar">
+              <LucideIcon Kind="PanelRightClose" Size="20" StrokeWidth="1.8" RenderTransformOrigin="50%,50%">
+                <LucideIcon.RenderTransform>
+                  <RotateTransform Angle="-90" />
+                </LucideIcon.RenderTransform>
+              </LucideIcon>
+            </ToggleButton>
           </StackPanel>
 
           <StackPanel Grid.Row="2" Margin="0,0,0,4">
@@ -437,12 +381,11 @@
           PaneBackground="{DynamicResource SurfaceBrush}">
         <SplitView.Pane>
           <Border
-              Width="280"
               Background="{DynamicResource SurfaceBrush}"
               BorderBrush="{DynamicResource DecorativeDividerBrush}"
               BorderThickness="0,0,1,0">
             <Grid RowDefinitions="52,Auto,*,Auto">
-              <Grid Grid.Row="0" Margin="14,0,8,0">
+              <Grid Grid.Row="0" Margin="14,0,8,0" ColumnDefinitions="*,Auto">
                 <StackPanel VerticalAlignment="Center" Spacing="1">
                   <TextBlock
                       FontSize="{DynamicResource TypeEmphasisSize}"
@@ -450,6 +393,22 @@
                       Text="Explorer" />
                   <TextBlock Classes="tertiary" FontSize="{DynamicResource TypeSmallSize}" Text="Clusters and databases" />
                 </StackPanel>
+                <Button
+                    x:Name="ExplorerCollapseButton"
+                    Grid.Column="1"
+                    Width="32"
+                    Height="32"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="Collapse Explorer"
+                    Classes="treeAction"
+                    Click="OnExplorerCollapseClick"
+                    ToolTip.Tip="Collapse Explorer">
+                  <LucideIcon Kind="PanelRightClose" Size="16" RenderTransformOrigin="50%,50%">
+                    <LucideIcon.RenderTransform>
+                      <ScaleTransform ScaleX="-1" />
+                    </LucideIcon.RenderTransform>
+                  </LucideIcon>
+                </Button>
               </Grid>
 
               <Grid Grid.Row="1" Margin="12,8,12,8">
@@ -501,7 +460,7 @@
                       <TreeDataTemplate
                           x:DataType="presentation:KustoClusterViewModel"
                           ItemsSource="{Binding VisibleDatabases}">
-                        <Grid MinWidth="218" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="5">
+                        <Grid MinWidth="218" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
                           <Grid.ContextMenu>
                             <ContextMenu>
                               <MenuItem Header="Edit connection..." Command="{Binding EditCommand}">
@@ -539,25 +498,10 @@
                           </StackPanel>
                           <Button
                               Grid.Column="2"
-                              AutomationProperties.Name="Organize cluster"
-                              Classes="treeAction"
-                              Command="{Binding OrganizeCommand}"
-                              ToolTip.Tip="Move to folder">
-                            <LucideIcon Kind="Folder" Size="13" />
-                          </Button>
-                          <Button
-                              Grid.Column="3"
-                              AutomationProperties.Name="Refresh cluster"
-                              Classes="treeAction"
-                              Command="{Binding RefreshCommand}"
-                              ToolTip.Tip="Refresh databases">
-                            <LucideIcon Kind="RefreshCw" Size="13" />
-                          </Button>
-                          <Button
-                              Grid.Column="4"
                               AutomationProperties.Name="Remove cluster"
                               Classes="treeAction"
                               Command="{Binding RemoveCommand}"
+                              IsVisible="{Binding IsRemote}"
                               ToolTip.Tip="Remove cluster">
                             <LucideIcon Kind="Trash" Size="13" />
                           </Button>
@@ -567,6 +511,15 @@
                           x:DataType="presentation:KustoDatabaseViewModel"
                           ItemsSource="{Binding VisibleSchemaItems}">
                         <Grid MinWidth="194" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                          <Grid.ContextMenu>
+                            <ContextMenu IsVisible="{Binding CanRemove}">
+                              <MenuItem Header="Remove database" Command="{Binding RemoveCommand}">
+                                <MenuItem.Icon>
+                                  <LucideIcon Kind="Trash" Size="14" />
+                                </MenuItem.Icon>
+                              </MenuItem>
+                            </ContextMenu>
+                          </Grid.ContextMenu>
                           <LucideIcon
                               Grid.Column="0"
                               VerticalAlignment="Center"
@@ -629,7 +582,16 @@
                       <TreeDataTemplate
                           x:DataType="presentation:SchemaTableViewModel"
                           ItemsSource="{Binding Columns}">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                          <Grid.ContextMenu>
+                            <ContextMenu IsVisible="{Binding CanRemove}">
+                              <MenuItem Header="Remove" Command="{Binding RemoveCommand}">
+                                <MenuItem.Icon>
+                                  <LucideIcon Kind="Trash" Size="14" />
+                                </MenuItem.Icon>
+                              </MenuItem>
+                            </ContextMenu>
+                          </Grid.ContextMenu>
                           <LucideIcon
                               Grid.Column="0"
                               VerticalAlignment="Center"
@@ -642,6 +604,15 @@
                               FontSize="{DynamicResource TypeCaptionSize}"
                               FontWeight="SemiBold"
                               Text="{Binding Name}" />
+                          <Button
+                              Grid.Column="2"
+                              AutomationProperties.Name="Remove Localhost table"
+                              Classes="treeAction"
+                              Command="{Binding RemoveCommand}"
+                              IsVisible="{Binding CanRemove}"
+                              ToolTip.Tip="Remove Localhost table">
+                            <LucideIcon Kind="Trash" Size="13" />
+                          </Button>
                         </Grid>
                       </TreeDataTemplate>
                       <DataTemplate x:DataType="presentation:SchemaColumnViewModel">
@@ -691,7 +662,20 @@
                       ToolTip.Tip="Add Azure Data Explorer cluster">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                       <LucideIcon Kind="Plus" Size="16" StrokeWidth="1.8" />
-                      <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Add" />
+                      <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Add Cluster" />
+                    </StackPanel>
+                  </Button>
+                  <Button
+                      AutomationProperties.Name="Import data into Localhost"
+                      Classes="command"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Left"
+                      Click="OnImportLocalDataClick"
+                      IsVisible="{Binding HasLocalhost}"
+                      ToolTip.Tip="Import data into Localhost">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <LucideIcon Kind="Upload" Size="16" StrokeWidth="1.8" />
+                      <TextBlock VerticalAlignment="Center" Text="Import data" />
                     </StackPanel>
                   </Button>
                   <Button
@@ -713,8 +697,7 @@
                       Classes="command"
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Left"
-                      Click="OnOpenRecordingClick"
-                      IsEnabled="{Binding Recording.IsAvailable}"
+                      Command="{Binding Recording.OpenRecordingCommand}"
                       IsVisible="{Binding !Recording.HasActiveRecording}"
                       ToolTip.Tip="Start recording query activity">
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -803,7 +786,31 @@
                       IsVisible="{Binding Recording.HasRecordingError}"
                       Text="{Binding Recording.RecordingErrorText}"
                       TextWrapping="Wrap" />
+                      <TextBlock
+                        Classes="tertiary"
+                        FontSize="{DynamicResource TypeMetadataSize}"
+                        IsVisible="{Binding Recording.HasRecordingStatus}"
+                        Text="{Binding Recording.RecordingStatusText}"
+                        TextWrapping="Wrap" />
                 </StackPanel>
+              </Border>
+              <Border
+                  x:Name="ExplorerResizeHandle"
+                  Grid.RowSpan="4"
+                  ZIndex="20"
+                  Width="7"
+                  HorizontalAlignment="Right"
+                  Background="Transparent"
+                  Cursor="SizeWestEast"
+                  PointerCaptureLost="OnExplorerResizePointerCaptureLost"
+                  PointerMoved="OnExplorerResizePointerMoved"
+                  PointerPressed="OnExplorerResizePointerPressed"
+                  PointerReleased="OnExplorerResizePointerReleased"
+                  ToolTip.Tip="Resize Explorer">
+                <Border
+                    Width="1"
+                    HorizontalAlignment="Center"
+                    Background="{DynamicResource DecorativeDividerBrush}" />
               </Border>
             </Grid>
           </Border>
@@ -811,10 +818,12 @@
 
         <Grid RowDefinitions="Auto,Auto,Auto,55*,4,45*">
           <Border
+              x:Name="DocumentTabsBar"
               Grid.Row="0"
               Background="{DynamicResource TabBarSurfaceBrush}"
               BorderBrush="{DynamicResource DecorativeDividerBrush}"
-              BorderThickness="0,0,0,1">
+              BorderThickness="0,0,0,1"
+              IsVisible="{Binding #DocumentTabsToggleButton.IsChecked}">
             <Grid>
               <Button
                   x:Name="NewQueryButton"
@@ -951,10 +960,12 @@
           </Border>
 
           <Border
+              x:Name="QueryToolbar"
               Grid.Row="1"
               Background="{DynamicResource ToolbarSurfaceBrush}"
               BorderBrush="{DynamicResource DecorativeDividerBrush}"
-              BorderThickness="0,0,0,1">
+              BorderThickness="0,0,0,1"
+              IsVisible="{Binding #QueryToolbarToggleButton.IsChecked}">
             <ScrollViewer
                 MinHeight="38"
                 HorizontalScrollBarVisibility="Auto"
@@ -985,18 +996,55 @@
                       TextTrimming="CharacterEllipsis" />
                 </StackPanel>
               </Border>
-              <Button
+                <SplitButton
+                  x:Name="RunOptionsButton"
                   AutomationProperties.Name="Run query"
                   Classes="primaryCommand"
                   Command="{Binding RunQueryCommand}"
                   Height="30"
                   IsVisible="{Binding !IsRunningQuery}"
-                  ToolTip.Tip="Run query at caret (F5 or Shift+Enter)">
+                  ToolTip.Tip="Run query at caret">
                 <StackPanel Orientation="Horizontal" Spacing="7">
                   <LucideIcon Kind="Play" Size="14" StrokeWidth="2" />
                   <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Run" />
                 </StackPanel>
-              </Button>
+                <SplitButton.Flyout>
+                  <Flyout Placement="BottomEdgeAlignedLeft">
+                    <StackPanel Width="210" Spacing="2" Button.Click="OnFlyoutItemClick">
+                      <Button
+                          AutomationProperties.Name="Run query normally"
+                          Classes="command"
+                          HorizontalContentAlignment="Left"
+                          Command="{Binding RunQueryCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                          <LucideIcon Kind="Play" Size="14" />
+                          <TextBlock Text="Run" />
+                        </StackPanel>
+                      </Button>
+                      <Button
+                          AutomationProperties.Name="Run query in shards"
+                          Classes="command"
+                          HorizontalContentAlignment="Left"
+                          Command="{Binding OpenShardQueryCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                          <LucideIcon Kind="GitBranch" Size="14" />
+                          <TextBlock Text="Run (Shard)" />
+                        </StackPanel>
+                      </Button>
+                      <Button
+                          AutomationProperties.Name="Run query in shards and import"
+                          Classes="command"
+                          HorizontalContentAlignment="Left"
+                          Command="{Binding OpenShardAndImportQueryCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                          <LucideIcon Kind="Upload" Size="14" />
+                          <TextBlock Text="Run (Shard &amp; Import)" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </Flyout>
+                </SplitButton.Flyout>
+              </SplitButton>
               <Button
                   AutomationProperties.Name="Cancel query"
                   Classes="command"
@@ -1022,7 +1070,7 @@
                 </StackPanel>
                 <Button.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft">
-                    <Grid Width="360" Margin="4" ColumnDefinitions="*,*" ColumnSpacing="6">
+                    <Grid Width="360" Margin="4" ColumnDefinitions="*,*" ColumnSpacing="6" Button.Click="OnFlyoutItemClick">
                       <StackPanel Grid.Column="0" Spacing="2">
                         <Button Classes="command" HorizontalContentAlignment="Left" Command="{Binding RenderVisualizationCommand}" CommandParameter="TimeChart" Content="Time chart" />
                         <Button Classes="command" HorizontalContentAlignment="Left" Command="{Binding RenderVisualizationCommand}" CommandParameter="AnomalyChart" Content="Anomaly chart" />
@@ -1081,11 +1129,21 @@
                 </StackPanel>
                 <Button.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft">
-                    <StackPanel Width="210" Spacing="2">
+                    <StackPanel Width="210" Spacing="2" Button.Click="OnFlyoutItemClick">
                       <Button Classes="command" HorizontalContentAlignment="Left" Click="OnExportCsvClick" Content="CSV" />
                       <Button Classes="command" HorizontalContentAlignment="Left" Click="OnExportExcelClick" Content="Excel workbook" />
                       <Button Classes="command" HorizontalContentAlignment="Left" Click="OnExportJsonClick" Content="JSON" />
                       <Button Classes="command" HorizontalContentAlignment="Left" Click="OnCopyResultsClick" Content="Copy to clipboard" />
+                      <Border Height="1" Margin="0,4" Background="{DynamicResource DecorativeDividerBrush}" />
+                      <Button
+                          Classes="command"
+                          HorizontalContentAlignment="Left"
+                          Command="{Binding OpenIngestCommandCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                          <LucideIcon Kind="Upload" Size="14" />
+                          <TextBlock Text="Generate ADX ingest KQL..." />
+                        </StackPanel>
+                      </Button>
                     </StackPanel>
                   </Flyout>
                 </Button.Flyout>
@@ -1102,7 +1160,7 @@
                 </StackPanel>
                 <Button.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft">
-                    <StackPanel Width="240" Spacing="8">
+                    <StackPanel Width="240" Spacing="8" Button.Click="OnFlyoutItemClick">
                       <CheckBox
                           AutomationProperties.Name="Shade alternating result rows"
                           Content="Shade alternating rows"
@@ -1169,6 +1227,11 @@
                   <MenuItem Header="Run on schedule..." Command="{Binding OpenScheduleAutomationCommand}">
                     <MenuItem.Icon>
                       <LucideIcon Kind="Clock3" Size="14" />
+                    </MenuItem.Icon>
+                  </MenuItem>
+                  <MenuItem Header="Run sharded..." Command="{Binding OpenShardQueryCommand}">
+                    <MenuItem.Icon>
+                      <LucideIcon Kind="GitBranch" Size="14" />
                     </MenuItem.Icon>
                   </MenuItem>
                   <MenuItem Header="Pin to dashboard..." Command="{Binding OpenPinToDashboardCommand}">
@@ -1377,7 +1440,7 @@
                           VerticalScrollBarVisibility="Disabled">
                         <Grid
                           AutomationProperties.AccessibilityView="Control"
-                          AutomationProperties.ControlTypeOverride="DataGrid"
+                          AutomationProperties.ControlTypeOverride="Group"
                           AutomationProperties.Name="Query result data grid"
                             MinWidth="{Binding ResultTableMinimumWidth}"
                             HorizontalAlignment="Stretch"
@@ -1509,7 +1572,7 @@
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <ListBox
+                        <controls:KustoResultGrid
                           x:Name="ResultsList"
                             Grid.Row="1"
                             AutomationProperties.ControlTypeOverride="DataGrid"
@@ -1523,7 +1586,7 @@
                             SelectionMode="Multiple"
                             ScrollViewer.VerticalScrollBarVisibility="Hidden"
                             TemplateApplied="OnResultsListTemplateApplied">
-                          <ListBox.ContextMenu>
+                          <controls:KustoResultGrid.ContextMenu>
                             <ContextMenu>
                               <MenuItem Header="Copy selected values" Click="OnCopyResultValueClick" />
                               <MenuItem Header="Copy row" Click="OnCopyResultRowClick" />
@@ -1539,13 +1602,13 @@
                               <MenuItem Header="Copy all rows as KQL datatable" Click="OnCopyAllDatatableClick" />
                               <MenuItem Header="Conditional formatting..." Click="OnConditionalFormattingClick" />
                             </ContextMenu>
-                          </ListBox.ContextMenu>
-                          <ListBox.Styles>
+                          </controls:KustoResultGrid.ContextMenu>
+                          <controls:KustoResultGrid.Styles>
                             <Style Selector="ListBoxItem">
                               <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                             </Style>
-                          </ListBox.Styles>
-                          <ListBox.ItemTemplate>
+                          </controls:KustoResultGrid.Styles>
+                          <controls:KustoResultGrid.ItemTemplate>
                             <DataTemplate x:DataType="presentation:KustoResultRowViewModel">
                               <Border Background="{Binding BackgroundHex}">
                                 <ItemsControl ItemsSource="{Binding Cells}">
@@ -1556,7 +1619,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="presentation:KustoResultCellViewModel">
-                                    <Border
+                                    <controls:KustoResultCell
                                         MinWidth="{Binding DisplayWidth}"
                                         MinHeight="30"
                                         HorizontalAlignment="Stretch"
@@ -1564,6 +1627,8 @@
                                         Background="{Binding BackgroundHex}"
                                         BorderBrush="{DynamicResource DecorativeDividerBrush}"
                                         BorderThickness="0,0,1,1"
+                                        Classes="resultCell"
+                                        GotFocus="OnResultCellGotFocus"
                                         PointerPressed="OnResultCellPointerPressed">
                                         <Grid Background="{Binding RecordingHighlightHex}" ColumnDefinitions="*,Auto" ColumnSpacing="5">
                                           <TextBlock
@@ -1585,14 +1650,14 @@
                                             IsVisible="{Binding HasRecordingAnnotation}"
                                             ToolTip.Tip="{Binding RecordingAnnotationText}" />
                                         </Grid>
-                                    </Border>
+                                    </controls:KustoResultCell>
                                   </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                               </Border>
                             </DataTemplate>
-                          </ListBox.ItemTemplate>
-                        </ListBox>
+                          </controls:KustoResultGrid.ItemTemplate>
+                        </controls:KustoResultGrid>
                         </Grid>
                       </ScrollViewer>
                       <Border
@@ -1646,24 +1711,7 @@
                   </StackPanel>
                 </TabItem.Header>
                 <Grid RowDefinitions="Auto,*">
-                  <ScrollViewer
-                      Grid.Row="0"
-                      MinHeight="38"
-                      Margin="10,5,10,2"
-                      HorizontalScrollBarVisibility="Auto"
-                      IsVisible="{Binding ShowVisualizationChoices}"
-                      VerticalScrollBarVisibility="Disabled">
-                    <ItemsControl ItemsSource="{Binding VisualizationChoices}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="5" /></ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="presentation:KustoVisualizationChoiceViewModel">
-                          <Button MinWidth="72" Classes="command" Command="{Binding SelectCommand}" Content="{Binding Label}" />
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </ScrollViewer>
+                  <controls:KustoVisualizationWorkspaceView Grid.Row="0" DataContext="{Binding VisualizationWorkspace}" />
                   <StackPanel
                       Grid.Row="1"
                       HorizontalAlignment="Center"
@@ -1695,6 +1743,7 @@
                       RowDefinitions="26,*">
                     <Grid.ContextMenu>
                       <ContextMenu>
+                        <MenuItem Header="Copy chart as PNG" Click="OnCopyChartClick" />
                         <MenuItem Header="Save chart as PNG..." Click="OnSaveChartClick" />
                       </ContextMenu>
                     </Grid.ContextMenu>
@@ -1736,10 +1785,15 @@
                       </ItemsControl>
                     </ScrollViewer>
 
+                    <controls:KustoTimePivotView
+                      Grid.Row="1"
+                      IsVisible="{Binding Visualization.IsTimePivot}"
+                      Pivot="{Binding Visualization.TimePivot}" />
+
                     <Grid
-                        Grid.Row="1"
-                        ColumnDefinitions="*,Auto"
-                        IsVisible="{Binding Visualization.IsPlot}"
+                      Grid.Row="1"
+                      ColumnDefinitions="*,Auto"
+                      IsVisible="{Binding Visualization.IsPlot}"
                         RowDefinitions="*,34">
                       <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="70,*" ColumnSpacing="8">
                         <Grid Grid.Column="0" ColumnDefinitions="16,*" ColumnSpacing="3">
@@ -2259,8 +2313,12 @@
                           </ItemsControl>
                         </ScrollViewer>
 
+                        <controls:KustoTimePivotView
+                          IsVisible="{Binding Visualization.IsTimePivot}"
+                          Pivot="{Binding Visualization.TimePivot}" />
+
                         <Border
-                            Background="#09000000"
+                          Background="#09000000"
                             BorderBrush="#28000000"
                             BorderThickness="1"
                             IsVisible="{Binding Visualization.IsPlot}">
@@ -2323,6 +2381,7 @@
               <ListBox
                   Grid.Row="1"
                   Margin="6,0,6,10"
+                  AutomationProperties.Name="Scheduled automations"
                   Background="Transparent"
                   BorderThickness="0"
                   ItemsSource="{Binding Automations}"
@@ -2409,6 +2468,7 @@
                   <ListBox
                       Grid.Row="1"
                       Margin="6,0,6,8"
+                      AutomationProperties.Name="Automation run history"
                       Background="Transparent"
                       BorderThickness="0"
                       ItemsSource="{Binding SelectedAutomation.Runs}"
@@ -2465,7 +2525,7 @@
                               </DataTemplate>
                             </ItemsControl.ItemTemplate>
                           </ItemsControl>
-                          <ListBox Grid.Row="1" Background="Transparent" BorderThickness="0" ItemsSource="{Binding SelectedAutomation.SelectedRun.ResultRows}">
+                          <ListBox Grid.Row="1" AutomationProperties.Name="Automation result rows" Background="Transparent" BorderThickness="0" ItemsSource="{Binding SelectedAutomation.SelectedRun.ResultRows}">
                             <ListBox.Styles>
                               <Style Selector="ListBoxItem">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -2531,10 +2591,15 @@
                           RowDefinitions="*">
                         <Grid.ContextMenu>
                           <ContextMenu>
+                            <MenuItem Header="Copy chart as PNG" Click="OnCopyAutomationChartClick" />
                             <MenuItem Header="Save chart as PNG..." Click="OnSaveAutomationChartClick" />
                           </ContextMenu>
                         </Grid.ContextMenu>
-                        <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource DecorativeDividerBrush}" BorderThickness="1">
+                        <controls:KustoTimePivotView
+                          Grid.ColumnSpan="2"
+                          IsVisible="{Binding SelectedAutomation.SelectedRun.Visualization.IsTimePivot}"
+                          Pivot="{Binding SelectedAutomation.SelectedRun.Visualization.TimePivot}" />
+                        <Border Grid.Row="0" Grid.Column="0" IsVisible="{Binding !SelectedAutomation.SelectedRun.Visualization.IsTimePivot}" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource DecorativeDividerBrush}" BorderThickness="1">
                           <charts:KustoChart
                               Revision="{Binding SelectedAutomation.SelectedRun.Visualization.Revision}"
                               Visualization="{Binding SelectedAutomation.SelectedRun.Visualization}" />
@@ -4216,7 +4281,25 @@
           BorderBrush="{DynamicResource DecorativeDividerBrush}"
           BorderThickness="1,0,0,0"
           IsVisible="{Binding IsCopilotPanelOpen}">
-        <Grid RowDefinitions="52,Auto,*,Auto,Auto">
+        <Grid RowDefinitions="Auto,*">
+          <Grid Margin="10,5" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TabStrip SelectedIndex="{Binding AssistantModeIndex}" AutomationProperties.Name="Assistant mode">
+              <TabStripItem AutomationProperties.Name="Ask mode">
+                <TextBlock Text="Ask" />
+              </TabStripItem>
+              <TabStripItem AutomationProperties.Name="Agent mode beta">
+                <TextBlock><Run Text="Agent" /><Run Text=" Beta" FontSize="9" BaselineAlignment="Superscript" /></TextBlock>
+              </TabStripItem>
+            </TabStrip>
+            <Button Grid.Column="1" Classes="treeAction" IsVisible="{Binding IsAgentMode}"
+                Command="{Binding CloseCopilotPanelCommand}" AutomationProperties.Name="Close Agent sidebar" ToolTip.Tip="Close assistant">
+              <LucideIcon Kind="PanelRightClose" Size="14" />
+            </Button>
+          </Grid>
+          <Border Grid.Row="1" IsVisible="{Binding IsAgentMode}">
+            <controls:KustoAgentRunView DataContext="{Binding Agent}" />
+          </Border>
+        <Grid Grid.Row="1" RowDefinitions="52,Auto,*,Auto,Auto" IsVisible="{Binding IsAskMode}">
           <Grid Grid.Row="0" Margin="12,0,6,0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="0">
               <TextBlock FontWeight="SemiBold" Text="{Binding CopilotTitle}" />
@@ -4386,6 +4469,7 @@
             </StackPanel>
             <ListBox
                 Margin="8,0"
+              AutomationProperties.Name="Copilot conversation"
                 Background="Transparent"
                 BorderThickness="0"
                 IsVisible="{Binding Copilot.HasMessages}"
@@ -4504,6 +4588,7 @@
             </Grid>
           </Border>
         </Grid>
+        </Grid>
       </Border>
     </Grid>
 
@@ -4514,8 +4599,8 @@
         ZIndex="106"
         IsVisible="False"
         Background="#66000000">
-      <Border
-          Width="520"
+      <desktop:ResponsiveDialog
+          MaxWidth="520"
           Padding="22"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -4816,79 +4901,385 @@
             <Button Grid.Column="1" Classes="primaryCommand" Click="OnSettingsCloseClick" Content="Done" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
-    <Border
+    <desktop:DeferredContentControl
         Grid.RowSpan="3"
         desktop:ModalDialog.IsEnabled="True"
-        ZIndex="120"
-        IsVisible="{Binding Recording.IsDatabaseRecoveryOpen}"
+        ZIndex="103"
+      IsContentMaterialized="{Binding IsDeleteLocalItemOpen}"
+        IsVisible="{Binding IsDeleteLocalItemOpen}"
         Background="#66000000">
-      <Border
-          Width="500"
+      <desktop:ResponsiveDialog
+          MaxWidth="440"
+          Margin="12"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
           Background="{DynamicResource RaisedSurfaceBrush}"
-          BorderBrush="{DynamicResource ErrorBrush}"
+          BorderBrush="{DynamicResource ControlBoundaryBrush}"
           BorderThickness="1"
-          CornerRadius="6"
-          KeyboardNavigation.TabNavigation="Cycle">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="12">
-          <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
-            <LucideIcon VerticalAlignment="Center" Kind="CircleAlert" Size="18" Foreground="{DynamicResource ErrorBrush}" />
-            <TextBlock
-                VerticalAlignment="Center"
-                FontSize="{DynamicResource TypeTitleSize}"
-                FontWeight="SemiBold"
-                Text="Recorded sessions cannot be opened" />
+          CornerRadius="6">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="13">
+          <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="9">
+            <LucideIcon Kind="TriangleAlert" Size="18" Foreground="{DynamicResource ErrorBrush}" />
+            <TextBlock FontSize="{DynamicResource TypeTitleSize}" FontWeight="SemiBold" Text="{Binding DeleteLocalItemTitle}" />
           </StackPanel>
           <TextBlock
               Grid.Row="1"
-              Text="{Binding Recording.DatabaseRecoveryMessage}"
+              Classes="muted"
+              Text="This permanently removes the selected local data."
               TextWrapping="Wrap" />
-          <StackPanel Grid.Row="2" Spacing="3">
-            <TextBlock Classes="sectionLabel" Text="DATABASE DIRECTORY" />
-            <TextBlock
-                Classes="muted"
-                FontFamily="Cascadia Code, JetBrains Mono, Noto Sans Mono, monospace"
-                FontSize="{DynamicResource TypeMetadataSize}"
-                Text="{Binding Recording.DatabaseDirectoryPath}"
-                TextWrapping="Wrap" />
-          </StackPanel>
           <TextBlock
-              Grid.Row="3"
+              Grid.Row="2"
               Foreground="{DynamicResource ErrorBrush}"
-              IsVisible="{Binding Recording.HasDatabaseRecoveryError}"
-              Text="{Binding Recording.DatabaseRecoveryErrorText}"
+              IsVisible="{Binding HasDeleteLocalItemError}"
+              Text="{Binding DeleteLocalItemErrorText}"
               TextWrapping="Wrap" />
-          <Grid Grid.Row="4" Margin="0,4,0,0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
-            <Button
-                Grid.Column="1"
-                Classes="command"
-                Command="{Binding Recording.CancelDatabaseRecoveryCommand}"
-                Content="Cancel" />
-            <Button
-                Grid.Column="2"
-                AutomationProperties.Name="Open recorded-session database folder"
-                Classes="command"
-                Click="OnOpenLocalDataFolderClick">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <LucideIcon Kind="FolderOpen" Size="13" />
-                <TextBlock Text="Open folder" />
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <Button Grid.Column="1" Classes="command" Command="{Binding CloseDeleteLocalItemCommand}" Content="Cancel" />
+            <Button Grid.Column="2" Classes="dangerCommand" Command="{Binding ConfirmDeleteLocalItemCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <LucideIcon Kind="Trash" Size="14" />
+                <TextBlock Text="Delete" />
               </StackPanel>
             </Button>
-            <Button
-                Grid.Column="3"
-                AutomationProperties.Name="Remove incompatible recorded-session database"
-                Classes="dangerCommand"
-                Command="{Binding Recording.ResetDatabaseCommand}"
-                Content="Remove database" />
           </Grid>
         </Grid>
-      </Border>
-    </Border>
+      </desktop:ResponsiveDialog>
+    </desktop:DeferredContentControl>
+
+    <desktop:DeferredContentControl
+        Grid.RowSpan="3"
+        desktop:ModalDialog.IsEnabled="True"
+        ZIndex="104"
+      IsContentMaterialized="{Binding IsIngestCommandOpen}"
+        IsVisible="{Binding IsIngestCommandOpen}"
+        Background="#66000000">
+      <desktop:ResponsiveDialog
+          MaxWidth="540"
+          Margin="12"
+          Padding="20"
+          HorizontalAlignment="Center"
+          VerticalAlignment="Center"
+          Background="{DynamicResource RaisedSurfaceBrush}"
+          BorderBrush="{DynamicResource ControlBoundaryBrush}"
+          BorderThickness="1"
+          CornerRadius="6">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="14">
+          <StackPanel Grid.Row="0" Spacing="2">
+            <TextBlock FontSize="{DynamicResource TypeTitleSize}" FontWeight="SemiBold" Text="Generate ADX ingest KQL" />
+            <TextBlock Classes="muted" FontSize="{DynamicResource TypeCompactSize}" Text="Current materialized result" />
+          </StackPanel>
+
+          <Grid Grid.Row="1" ColumnDefinitions="160,*" ColumnSpacing="12">
+            <StackPanel Grid.Column="0" Spacing="5">
+              <TextBlock Classes="sectionLabel" Text="MODE" />
+              <ComboBox
+                  AutomationProperties.Name="Mode"
+                  ItemsSource="{Binding IngestCommandModes}"
+                  SelectedItem="{Binding IngestCommandMode}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="5">
+              <TextBlock Classes="sectionLabel" Text="ADX DATABASE" />
+              <ComboBox
+                  AutomationProperties.Name="ADX database"
+                  ItemsSource="{Binding IngestDestinationDatabases}"
+                  SelectedItem="{Binding IngestDestinationDatabase}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="presentation:KustoDatabaseViewModel">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                      <TextBlock Classes="tertiary" Text="{Binding ClusterName}" />
+                      <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding DisplayName}" />
+                    </Grid>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+          </Grid>
+
+          <StackPanel Grid.Row="2" Spacing="5">
+            <TextBlock Classes="sectionLabel" Text="DESTINATION TABLE" />
+            <TextBox
+                MaxLength="128"
+              AutomationProperties.Name="Destination table"
+                Text="{Binding IngestDestinationTableName, UpdateSourceTrigger=PropertyChanged}" />
+          </StackPanel>
+
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBlock
+                Grid.Column="0"
+                VerticalAlignment="Center"
+                Foreground="{DynamicResource ErrorBrush}"
+                FontSize="{DynamicResource TypeCompactSize}"
+                IsVisible="{Binding HasIngestCommandError}"
+                Text="{Binding IngestCommandErrorText}"
+                TextWrapping="Wrap" />
+            <Button Grid.Column="1" Classes="command" Command="{Binding CloseIngestCommandCommand}" Content="Cancel" />
+            <Button Grid.Column="2" Classes="primaryCommand" Command="{Binding GenerateIngestCommandCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <LucideIcon Kind="FileText" Size="14" />
+                <TextBlock Text="Create query tab" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </Grid>
+      </desktop:ResponsiveDialog>
+    </desktop:DeferredContentControl>
+
+    <desktop:DeferredContentControl
+        Grid.RowSpan="3"
+        desktop:ModalDialog.IsEnabled="True"
+        ZIndex="105"
+        IsContentMaterialized="{Binding IsShardQueryOpen}"
+        IsVisible="{Binding IsShardQueryOpen}"
+        Background="#66000000">
+      <desktop:DeferredContentControl.ContentTemplate>
+        <DataTemplate x:DataType="presentation:MainWindowViewModel">
+          <desktop:ResponsiveDialog
+              MaxWidth="760"
+              MaxHeight="760"
+              Margin="12"
+              Padding="20"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Background="{DynamicResource RaisedSurfaceBrush}"
+              BorderBrush="{DynamicResource ControlBoundaryBrush}"
+              BorderThickness="1"
+              CornerRadius="6">
+            <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Spacing="2">
+                  <TextBlock FontSize="{DynamicResource TypeTitleSize}" FontWeight="SemiBold" Text="Shard query" />
+                  <TextBlock Classes="muted" FontSize="{DynamicResource TypeCompactSize}" Text="Split one query into bounded parallel requests" />
+                </StackPanel>
+                <Border
+                    Grid.Column="1"
+                    Padding="10,5"
+                    VerticalAlignment="Center"
+                    Background="{DynamicResource AccentSubtleBrush}"
+                    BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    IsVisible="{Binding HasShardQueryConfiguration}">
+                  <TextBlock FontSize="{DynamicResource TypeCompactSize}" FontWeight="SemiBold" Text="{Binding ShardConfiguration.PreviewText}" />
+                </Border>
+              </Grid>
+
+              <Border
+                  Grid.Row="1"
+                  Padding="14"
+                  Background="{DynamicResource AccentSubtleBrush}"
+                  BorderBrush="{DynamicResource AccentBrush}"
+                  BorderThickness="1"
+                  CornerRadius="5"
+                  IsVisible="{Binding HasPendingShardQueryRewrite}">
+                <StackPanel Spacing="10">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <LucideIcon Kind="GitBranch" Size="17" Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock FontWeight="SemiBold" Text="Add time-shard parameters to this query?" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding ShardQueryRewritePrompt}" TextWrapping="Wrap" />
+                  <TextBlock
+                      Classes="muted"
+                      FontSize="{DynamicResource TypeCompactSize}"
+                      Text="The query at the caret will be updated for review. Other query blocks are unchanged."
+                      TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+
+              <ScrollViewer
+                  Grid.Row="1"
+                  MaxHeight="620"
+                  IsVisible="{Binding HasShardQueryConfiguration}"
+                  VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,8,0" Spacing="14">
+                  <StackPanel Spacing="8" IsVisible="{Binding ShardConfiguration.UseTimeDimension}">
+                    <TextBlock FontWeight="SemiBold" Text="Time range" />
+                    <WrapPanel Orientation="Horizontal">
+                      <TextBlock Margin="0,0,8,6" VerticalAlignment="Center" Classes="sectionLabel" Text="LAST" />
+                      <Button Margin="0,0,6,6" AutomationProperties.Name="Last 24 hours" Classes="command" Command="{Binding ShardConfiguration.ApplyRecentRangeCommand}" CommandParameter="1.00:00:00" Content="24 hours" />
+                      <Button Margin="0,0,6,6" AutomationProperties.Name="Last 7 days" Classes="command" Command="{Binding ShardConfiguration.ApplyRecentRangeCommand}" CommandParameter="7.00:00:00" Content="7 days" />
+                      <Button Margin="0,0,6,6" AutomationProperties.Name="Last 30 days" Classes="command" Command="{Binding ShardConfiguration.ApplyRecentRangeCommand}" CommandParameter="30.00:00:00" Content="30 days" />
+                      <Button Margin="0,0,6,6" AutomationProperties.Name="Last 90 days" Classes="command" Command="{Binding ShardConfiguration.ApplyRecentRangeCommand}" CommandParameter="90.00:00:00" Content="90 days" />
+                    </WrapPanel>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                      <StackPanel Grid.Column="0" Spacing="5">
+                        <TextBlock Classes="sectionLabel" Text="START UTC" />
+                        <WrapPanel Orientation="Horizontal">
+                          <CalendarDatePicker
+                              Width="150"
+                              Margin="0,0,6,6"
+                              AutomationProperties.Name="Start UTC date"
+                              SelectedDate="{Binding ShardConfiguration.StartDate, Mode=TwoWay}" />
+                          <TimePicker
+                              Margin="0,0,0,6"
+                              AutomationProperties.Name="Start UTC time"
+                              ClockIdentifier="24HourClock"
+                              SelectedTime="{Binding ShardConfiguration.StartTime, Mode=TwoWay}" />
+                        </WrapPanel>
+                        <TextBox AutomationProperties.Name="Start UTC" Text="{Binding ShardConfiguration.StartUtcText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Spacing="5">
+                        <TextBlock Classes="sectionLabel" Text="END UTC (EXCLUSIVE)" />
+                        <WrapPanel Orientation="Horizontal">
+                          <CalendarDatePicker
+                              Width="150"
+                              Margin="0,0,6,6"
+                              AutomationProperties.Name="End UTC date"
+                              SelectedDate="{Binding ShardConfiguration.EndDate, Mode=TwoWay}" />
+                          <TimePicker
+                              Margin="0,0,0,6"
+                              AutomationProperties.Name="End UTC time"
+                              ClockIdentifier="24HourClock"
+                              SelectedTime="{Binding ShardConfiguration.EndTime, Mode=TwoWay}" />
+                        </WrapPanel>
+                        <TextBox AutomationProperties.Name="End UTC (exclusive)" Text="{Binding ShardConfiguration.EndUtcText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                      </StackPanel>
+                    </Grid>
+                    <StackPanel Spacing="5">
+                      <TextBlock Classes="sectionLabel" Text="SHARD SIZE (HOURS)" />
+                      <NumericUpDown AutomationProperties.Name="Interval hours" Minimum="0.01" Maximum="8760" Value="{Binding ShardConfiguration.IntervalHours, Mode=TwoWay}" />
+                    </StackPanel>
+                  </StackPanel>
+
+                  <Expander Header="Value parameter shards" IsVisible="{Binding ShardConfiguration.HasValueDimensions}" IsExpanded="{Binding !ShardConfiguration.UseTimeDimension, Mode=OneTime}">
+                    <StackPanel Margin="0,8,0,0" Spacing="8">
+                      <ItemsControl ItemsSource="{Binding ShardConfiguration.ValueDimensions}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="presentation:KustoShardValueDimensionViewModel">
+                            <Border
+                                Margin="0,0,0,8"
+                                Padding="10"
+                                Background="{DynamicResource SubtleSurfaceBrush}"
+                                BorderBrush="{DynamicResource DecorativeDividerBrush}"
+                                BorderThickness="1"
+                                CornerRadius="5">
+                              <Grid ColumnDefinitions="160,*" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Spacing="4">
+                                  <CheckBox Content="{Binding Name}" FontWeight="SemiBold" IsChecked="{Binding IsEnabled}" />
+                                  <TextBlock Classes="tertiary" FontFamily="Cascadia Code, JetBrains Mono, Noto Sans Mono, monospace" FontSize="{DynamicResource TypeSmallSize}" Text="{Binding TypeName}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="4">
+                                  <TextBlock Classes="sectionLabel" Text="KQL VALUES · ONE PER LINE" />
+                                  <TextBox
+                                      MinHeight="58"
+                                      AcceptsReturn="True"
+                                      AutomationProperties.Name="{Binding Name, StringFormat='KQL values, one per line: {0}'}"
+                                      IsEnabled="{Binding IsEnabled}"
+                                      Text="{Binding ValuesText, UpdateSourceTrigger=PropertyChanged}"
+                                      TextWrapping="NoWrap" />
+                                </StackPanel>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Expander>
+
+                  <Expander Header="Advanced settings">
+                    <StackPanel Margin="0,8,0,0" Spacing="12">
+                      <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding ShardConfiguration.UseTimeDimension}">
+                        <StackPanel Grid.Column="0" Spacing="5">
+                          <TextBlock Classes="sectionLabel" Text="START PARAMETER" />
+                          <ComboBox
+                              AutomationProperties.Name="Start parameter"
+                              ItemsSource="{Binding ShardConfiguration.DateTimeParameterNames}"
+                              SelectedItem="{Binding ShardConfiguration.StartParameterName}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="5">
+                          <TextBlock Classes="sectionLabel" Text="END PARAMETER" />
+                          <ComboBox
+                              AutomationProperties.Name="End parameter"
+                              ItemsSource="{Binding ShardConfiguration.DateTimeParameterNames}"
+                              SelectedItem="{Binding ShardConfiguration.EndParameterName}" />
+                        </StackPanel>
+                      </Grid>
+                      <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <StackPanel Grid.Column="0" Spacing="5">
+                          <TextBlock Classes="sectionLabel" Text="MAX CONCURRENCY" />
+                          <NumericUpDown AutomationProperties.Name="Max concurrency" Minimum="1" Maximum="32" Value="{Binding ShardConfiguration.MaximumConcurrency}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="5">
+                          <TextBlock Classes="sectionLabel" Text="TRANSIENT RETRIES" />
+                          <NumericUpDown AutomationProperties.Name="Transient retries" Minimum="0" Maximum="10" Value="{Binding ShardConfiguration.MaximumRetryCount}" />
+                        </StackPanel>
+                      </Grid>
+                    </StackPanel>
+                  </Expander>
+
+                  <StackPanel Spacing="8">
+                    <CheckBox
+                        AutomationProperties.Name="Persist combined shard result"
+                        Content="Replace a Localhost table with the combined result"
+                        IsChecked="{Binding ShardConfiguration.PersistToLocalhost}" />
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsEnabled="{Binding ShardConfiguration.PersistToLocalhost}">
+                      <StackPanel Grid.Column="0" Spacing="5">
+                        <TextBlock Classes="sectionLabel" Text="LOCAL DATABASE" />
+                        <TextBox AutomationProperties.Name="Local database" Text="{Binding ShardConfiguration.DestinationDatabaseName, UpdateSourceTrigger=PropertyChanged}" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Spacing="5">
+                        <TextBlock Classes="sectionLabel" Text="TABLE" />
+                        <TextBox AutomationProperties.Name="Table" Text="{Binding ShardConfiguration.DestinationTableName, UpdateSourceTrigger=PropertyChanged}" />
+                      </StackPanel>
+                    </Grid>
+                  </StackPanel>
+                </StackPanel>
+              </ScrollViewer>
+
+              <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock
+                    Grid.Column="0"
+                    VerticalAlignment="Center"
+                    Foreground="{DynamicResource ErrorBrush}"
+                    FontSize="{DynamicResource TypeCompactSize}"
+                    IsVisible="{Binding HasShardQueryError}"
+                    Text="{Binding ShardQueryErrorText}"
+                    TextWrapping="Wrap" />
+                <Button
+                    Grid.Column="1"
+                    Classes="command"
+                    Command="{Binding CloseShardQueryCommand}"
+                    Content="Cancel"
+                    IsVisible="{Binding !IsRunningQuery}" />
+                <Button
+                    Grid.Column="2"
+                    Classes="primaryCommand"
+                    Command="{Binding ApplyShardQueryRewriteCommand}"
+                    IsVisible="{Binding HasPendingShardQueryRewrite}">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <LucideIcon Kind="GitBranch" Size="14" />
+                    <TextBlock Text="Update query" />
+                  </StackPanel>
+                </Button>
+                <Button
+                    Grid.Column="2"
+                    Classes="primaryCommand"
+                    Command="{Binding RunShardedQueryCommand}"
+                    IsVisible="{Binding ShowRunShardedQueryAction}">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <LucideIcon Kind="Play" Size="14" />
+                    <TextBlock Text="Run shards" />
+                  </StackPanel>
+                </Button>
+                <Button
+                    Grid.Column="2"
+                    Classes="command"
+                    Command="{Binding CancelQueryCommand}"
+                    IsVisible="{Binding IsRunningQuery}">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <LucideIcon Kind="Square" Size="13" />
+                    <TextBlock Text="Cancel" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </Grid>
+          </desktop:ResponsiveDialog>
+        </DataTemplate>
+      </desktop:DeferredContentControl.ContentTemplate>
+    </desktop:DeferredContentControl>
 
     <desktop:DeferredContentControl
         Grid.RowSpan="3"
@@ -4899,9 +5290,9 @@
         Background="#66000000">
       <desktop:DeferredContentControl.ContentTemplate>
         <DataTemplate x:DataType="presentation:MainWindowViewModel">
-          <Border
+          <desktop:ResponsiveDialog
           x:Name="RecordingDialog"
-          Width="480"
+          MaxWidth="480"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -4955,7 +5346,7 @@
             <Button Grid.Column="2" Classes="primaryCommand" Command="{Binding Dashboard.SaveDashboardCommand}" Content="{Binding Dashboard.DashboardEditorActionText}" />
           </Grid>
         </Grid>
-          </Border>
+          </desktop:ResponsiveDialog>
         </DataTemplate>
       </desktop:DeferredContentControl.ContentTemplate>
     </desktop:DeferredContentControl>
@@ -4969,7 +5360,7 @@
         Background="#66000000">
       <desktop:DeferredContentControl.ContentTemplate>
         <DataTemplate x:DataType="presentation:MainWindowViewModel">
-          <Border
+          <desktop:ResponsiveDialog
               MaxWidth="520"
               Margin="16"
               Padding="20"
@@ -5045,7 +5436,7 @@
                     Content="Apply" />
               </Grid>
             </Grid>
-          </Border>
+          </desktop:ResponsiveDialog>
         </DataTemplate>
       </desktop:DeferredContentControl.ContentTemplate>
     </desktop:DeferredContentControl>
@@ -5059,8 +5450,8 @@
         Background="#66000000">
       <desktop:DeferredContentControl.ContentTemplate>
         <DataTemplate x:DataType="presentation:MainWindowViewModel">
-          <Border
-          Width="740"
+          <desktop:ResponsiveDialog
+          MaxWidth="740"
           MaxHeight="680"
           Margin="36"
           Padding="20"
@@ -5205,7 +5596,7 @@
             <Button Grid.Column="2" Classes="primaryCommand" Command="{Binding Dashboard.SaveWidgetCommand}" Content="{Binding Dashboard.WidgetEditorActionText}" />
           </Grid>
         </Grid>
-          </Border>
+          </desktop:ResponsiveDialog>
         </DataTemplate>
       </desktop:DeferredContentControl.ContentTemplate>
     </desktop:DeferredContentControl>
@@ -5216,8 +5607,8 @@
         ZIndex="107"
         IsVisible="{Binding Dashboard.IsDeleteDashboardOpen}"
         Background="#66000000">
-      <Border
-          Width="440"
+      <desktop:ResponsiveDialog
+          MaxWidth="440"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -5236,7 +5627,7 @@
             <Button Grid.Column="2" Classes="dangerCommand" Command="{Binding Dashboard.ConfirmDeleteDashboardCommand}" Content="Delete dashboard" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -5245,8 +5636,8 @@
         ZIndex="108"
         IsVisible="{Binding Dashboard.IsDeleteWidgetOpen}"
         Background="#66000000">
-      <Border
-          Width="440"
+      <desktop:ResponsiveDialog
+          MaxWidth="440"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -5262,7 +5653,7 @@
             <Button Grid.Column="2" Classes="dangerCommand" Command="{Binding Dashboard.ConfirmDeleteWidgetCommand}" Content="Delete widget" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -5271,8 +5662,8 @@
         ZIndex="100"
         IsVisible="{Binding IsAddClusterOpen}"
         Background="#66000000">
-      <Border
-          Width="460"
+      <desktop:ResponsiveDialog
+          MaxWidth="460"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -5365,7 +5756,7 @@
                 Height="36" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -5374,7 +5765,7 @@
         ZIndex="101"
         IsVisible="{Binding IsOrganizeClusterOpen}"
         Background="#66000000">
-      <Border
+      <desktop:ResponsiveDialog
           MaxWidth="520"
           Margin="16"
           Padding="20"
@@ -5486,7 +5877,7 @@
                 Height="36" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -5495,8 +5886,8 @@
         ZIndex="102"
         IsVisible="{Binding IsRenameTabOpen}"
         Background="#66000000">
-      <Border
-          Width="420"
+      <desktop:ResponsiveDialog
+          MaxWidth="420"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -5537,7 +5928,7 @@
                 Height="36" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -5546,8 +5937,8 @@
         ZIndex="103"
         IsVisible="{Binding Recording.IsRenameExecutionOpen}"
         Background="#66000000">
-      <Border
-          Width="440"
+      <desktop:ResponsiveDialog
+          MaxWidth="440"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -5594,7 +5985,7 @@
                 Height="36" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -5603,8 +5994,8 @@
         ZIndex="104"
         IsVisible="{Binding IsGroupTabOpen}"
         Background="#66000000">
-      <Border
-          Width="420"
+      <desktop:ResponsiveDialog
+          MaxWidth="420"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -5651,7 +6042,7 @@
                 Height="36" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -5660,8 +6051,8 @@
         ZIndex="104"
         IsVisible="{Binding IsRenameAutomationOpen}"
         Background="#66000000">
-      <Border
-          Width="430"
+      <desktop:ResponsiveDialog
+          MaxWidth="430"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -5694,7 +6085,7 @@
             <Button Grid.Column="2" Classes="primaryCommand" Command="{Binding SaveRenameAutomationCommand}" Content="Rename" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <desktop:DeferredContentControl
@@ -5706,8 +6097,8 @@
         Background="#66000000">
       <desktop:DeferredContentControl.ContentTemplate>
         <DataTemplate x:DataType="presentation:MainWindowViewModel">
-          <Border
-          Width="680"
+          <desktop:ResponsiveDialog
+          MaxWidth="680"
           MaxHeight="700"
           Padding="20"
           HorizontalAlignment="Center"
@@ -5725,7 +6116,7 @@
           <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="10">
             <StackPanel Grid.Column="0" Spacing="5">
               <TextBlock Classes="sectionLabel" Text="COLUMN" />
-              <ComboBox ItemsSource="{Binding ResultColumns}" SelectedValue="{Binding ConditionalRuleColumnName}" SelectedValueBinding="{Binding Name}">
+              <ComboBox AutomationProperties.Name="Column" ItemsSource="{Binding ResultColumns}" SelectedValue="{Binding ConditionalRuleColumnName}" SelectedValueBinding="{Binding Name}">
                 <ComboBox.ItemTemplate>
                   <DataTemplate x:DataType="presentation:KustoResultColumnViewModel">
                     <TextBlock Text="{Binding Name}" />
@@ -5735,11 +6126,11 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="5">
               <TextBlock Classes="sectionLabel" Text="COMPARISON" />
-              <ComboBox ItemsSource="{Binding ConditionalComparisonOptions}" SelectedItem="{Binding ConditionalRuleComparison}" />
+              <ComboBox AutomationProperties.Name="Comparison" ItemsSource="{Binding ConditionalComparisonOptions}" SelectedItem="{Binding ConditionalRuleComparison}" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="5">
               <TextBlock Classes="sectionLabel" Text="TARGET" />
-              <ComboBox ItemsSource="{Binding ConditionalTargetOptions}" SelectedItem="{Binding ConditionalRuleTarget}" />
+              <ComboBox AutomationProperties.Name="Target" ItemsSource="{Binding ConditionalTargetOptions}" SelectedItem="{Binding ConditionalRuleTarget}" />
             </StackPanel>
           </Grid>
 
@@ -5749,6 +6140,7 @@
                 <TextBox
                   Height="36"
                   Padding="10,0"
+                  AutomationProperties.Name="{Binding ConditionalRuleValueLabel}"
                   desktop:EnterKeyCommand.Command="{Binding AddConditionalFormattingRuleCommand}"
                   Text="{Binding ConditionalRuleComparisonValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                   VerticalContentAlignment="Center" />
@@ -5759,6 +6151,7 @@
                   x:Name="ConditionalColorPicker"
                   Width="94"
                   Height="36"
+                  AutomationProperties.Name="Color"
                   Color="#FECACA"
                   ColorChanged="OnConditionalColorChanged"
                   IsColorPaletteVisible="True"
@@ -5782,6 +6175,7 @@
             <TextBox
               Grid.Column="1"
               Height="32"
+              AutomationProperties.Name="Color hex code"
               desktop:EnterKeyCommand.Command="{Binding AddConditionalFormattingRuleCommand}"
               Text="{Binding ConditionalRuleColorHex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
               VerticalContentAlignment="Center" />
@@ -5811,7 +6205,7 @@
             </Grid>
           </Grid>
         </Grid>
-          </Border>
+          </desktop:ResponsiveDialog>
         </DataTemplate>
       </desktop:DeferredContentControl.ContentTemplate>
     </desktop:DeferredContentControl>
@@ -5822,8 +6216,8 @@
         ZIndex="109"
         IsVisible="{Binding Graph.IsClearGraphOpen}"
         Background="#66000000">
-      <Border
-          Width="460"
+      <desktop:ResponsiveDialog
+          MaxWidth="460"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -5858,7 +6252,7 @@
                 Content="Clear graph" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -5867,8 +6261,8 @@
         ZIndex="109"
         IsVisible="{Binding Graph.IsNodeLabelEditorOpen}"
         Background="#66000000">
-      <Border
-          Width="460"
+      <desktop:ResponsiveDialog
+          MaxWidth="460"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -5921,7 +6315,7 @@
                 Content="Save label" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -5930,8 +6324,8 @@
         ZIndex="108"
         IsVisible="{Binding Graph.IsGraphEditorOpen}"
         Background="#66000000">
-      <Border
-          Width="520"
+      <desktop:ResponsiveDialog
+          MaxWidth="520"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -5990,7 +6384,7 @@
                 Content="{Binding Graph.GraphEditorSaveText}" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -5999,8 +6393,8 @@
         ZIndex="108"
         IsVisible="{Binding Graph.IsDeleteGraphOpen}"
         Background="#66000000">
-      <Border
-          Width="460"
+      <desktop:ResponsiveDialog
+          MaxWidth="460"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -6035,7 +6429,7 @@
                 Content="Delete graph" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -6044,8 +6438,8 @@
         ZIndex="108"
         IsVisible="{Binding Graph.IsDeleteAllGraphsOpen}"
         Background="#66000000">
-      <Border
-          Width="500"
+      <desktop:ResponsiveDialog
+          MaxWidth="500"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -6081,7 +6475,7 @@
                 Content="Delete all graphs" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -6090,8 +6484,8 @@
         ZIndex="107"
         IsVisible="{Binding IsGraphIdentityResolutionOpen}"
         Background="#66000000">
-      <Border
-          Width="620"
+      <desktop:ResponsiveDialog
+          MaxWidth="620"
           MaxHeight="520"
           Padding="20"
           HorizontalAlignment="Center"
@@ -6155,7 +6549,7 @@
                 Content="Same node" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <desktop:DeferredContentControl
@@ -6167,8 +6561,8 @@
         Background="#66000000">
       <desktop:DeferredContentControl.ContentTemplate>
         <DataTemplate x:DataType="presentation:MainWindowViewModel">
-          <Border
-          Width="720"
+          <desktop:ResponsiveDialog
+          MaxWidth="720"
           MaxHeight="760"
           Padding="20"
           Loaded="OnAutomationNotificationEditorLoaded"
@@ -6243,24 +6637,27 @@
                   <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
                     <TextBlock Classes="sectionLabel" Text="RECIPIENT" />
                     <TextBox
+                      AutomationProperties.Name="Recipient"
                         desktop:EnterKeyCommand.Command="{Binding AutomationNotifications.SaveCommand}"
                         Text="{Binding AutomationNotifications.EmailRecipient, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                   </StackPanel>
                   <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
                     <TextBlock Classes="sectionLabel" Text="SENDER" />
                     <TextBox
+                      AutomationProperties.Name="Sender"
                         desktop:EnterKeyCommand.Command="{Binding AutomationNotifications.SaveCommand}"
                         Text="{Binding AutomationNotifications.EmailSender, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                   </StackPanel>
                   <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
                     <TextBlock Classes="sectionLabel" Text="SMTP HOST" />
                     <TextBox
+                        AutomationProperties.Name="SMTP host"
                         desktop:EnterKeyCommand.Command="{Binding AutomationNotifications.SaveCommand}"
                         Text="{Binding AutomationNotifications.SmtpHost, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                   </StackPanel>
                   <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
                     <TextBlock Classes="sectionLabel" Text="SMTP PORT (TLS)" />
-                    <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding AutomationNotifications.SmtpPort}" />
+                    <NumericUpDown AutomationProperties.Name="SMTP port (TLS)" Minimum="1" Maximum="65535" Value="{Binding AutomationNotifications.SmtpPort}" />
                   </StackPanel>
                   <TextBlock
                       Grid.Row="2"
@@ -6361,7 +6758,7 @@
             <Button Grid.Column="2" Classes="primaryCommand" Command="{Binding AutomationNotifications.SaveCommand}" Content="Save actions" />
           </Grid>
         </Grid>
-          </Border>
+          </desktop:ResponsiveDialog>
         </DataTemplate>
       </desktop:DeferredContentControl.ContentTemplate>
     </desktop:DeferredContentControl>
@@ -6375,8 +6772,8 @@
         Background="#66000000">
       <desktop:DeferredContentControl.ContentTemplate>
         <DataTemplate x:DataType="presentation:MainWindowViewModel">
-          <Border
-          Width="600"
+          <desktop:ResponsiveDialog
+          MaxWidth="600"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -6387,7 +6784,7 @@
         <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="13">
           <StackPanel Grid.Row="0" Spacing="2">
             <TextBlock FontSize="{DynamicResource TypeTitleSize}" FontWeight="SemiBold" Text="Run query on schedule" />
-            <TextBlock Classes="muted" FontSize="{DynamicResource TypeCompactSize}" Text="Schedules execute only while Open Kusto Explorer is running" />
+            <TextBlock Classes="muted" FontSize="{DynamicResource TypeCompactSize}" Text="Schedules execute only while Open Kusto Explorer is running" TextWrapping="Wrap" />
           </StackPanel>
 
           <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="12">
@@ -6397,6 +6794,7 @@
                   Height="36"
                   MaxLength="100"
                   Padding="10,0"
+                  AutomationProperties.Name="Automation name"
                   desktop:EnterKeyCommand.Command="{Binding SaveAutomationCommand}"
                   Text="{Binding AutomationName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                   VerticalContentAlignment="Center" />
@@ -6409,18 +6807,18 @@
             </StackPanel>
           </Grid>
 
-          <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+          <Grid Grid.Row="2" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,*" ColumnSpacing="8" RowSpacing="4">
             <TextBlock Grid.Column="0" VerticalAlignment="Center" Classes="sectionLabel" Text="RUN EVERY" />
-            <NumericUpDown Grid.Column="1" Minimum="1" Value="{Binding AutomationIntervalValue}" />
-            <ComboBox Grid.Column="2" Width="130" ItemsSource="{Binding AutomationIntervalUnits}" SelectedItem="{Binding AutomationIntervalUnit}" />
-            <TextBlock Grid.Column="3" VerticalAlignment="Center" Classes="tertiary" FontSize="{DynamicResource TypeSmallSize}" Text="First run occurs after this interval" />
+            <NumericUpDown Grid.Column="1" AutomationProperties.Name="Run every" Minimum="1" Value="{Binding AutomationIntervalValue}" />
+            <ComboBox Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Run every unit" ItemsSource="{Binding AutomationIntervalUnits}" SelectedItem="{Binding AutomationIntervalUnit}" />
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Classes="tertiary" FontSize="{DynamicResource TypeSmallSize}" Text="First run occurs after this interval" TextWrapping="Wrap" />
           </Grid>
 
-          <Grid Grid.Row="3" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+          <Grid Grid.Row="3" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,*" ColumnSpacing="8" RowSpacing="4">
             <TextBlock Grid.Column="0" VerticalAlignment="Center" Classes="sectionLabel" Text="STOP" />
-            <ComboBox Grid.Column="1" Width="120" ItemsSource="{Binding AutomationStopModes}" SelectedItem="{Binding AutomationStopMode}" />
-            <NumericUpDown Grid.Column="2" Minimum="1" Value="{Binding AutomationStopAfterValue}" />
-            <TextBlock Grid.Column="3" VerticalAlignment="Center" Classes="tertiary" FontSize="{DynamicResource TypeSmallSize}" Text="Ignored when Never is selected" />
+            <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Stop" ItemsSource="{Binding AutomationStopModes}" SelectedItem="{Binding AutomationStopMode}" />
+            <NumericUpDown Grid.Column="2" AutomationProperties.Name="Stop after" Minimum="1" Value="{Binding AutomationStopAfterValue}" />
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Classes="tertiary" FontSize="{DynamicResource TypeSmallSize}" Text="Ignored when Never is selected" TextWrapping="Wrap" />
           </Grid>
 
           <Border Grid.Row="4" MaxHeight="150" Padding="10" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource DecorativeDividerBrush}" BorderThickness="1" CornerRadius="5">
@@ -6435,7 +6833,7 @@
             <Button Grid.Column="2" Classes="primaryCommand" Command="{Binding SaveAutomationCommand}" Content="Create automation" />
           </Grid>
         </Grid>
-          </Border>
+          </desktop:ResponsiveDialog>
         </DataTemplate>
       </desktop:DeferredContentControl.ContentTemplate>
     </desktop:DeferredContentControl>
@@ -6449,8 +6847,8 @@
         Background="#66000000">
       <desktop:DeferredContentControl.ContentTemplate>
         <DataTemplate x:DataType="presentation:MainWindowViewModel">
-          <Border
-          Width="480"
+          <desktop:ResponsiveDialog
+          MaxWidth="480"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -6520,7 +6918,7 @@
             </Button>
           </Grid>
         </Grid>
-          </Border>
+          </desktop:ResponsiveDialog>
         </DataTemplate>
       </desktop:DeferredContentControl.ContentTemplate>
     </desktop:DeferredContentControl>
@@ -6531,8 +6929,8 @@
         ZIndex="107"
         IsVisible="{Binding Recording.IsExportConfirmationOpen}"
         Background="#66000000">
-      <Border
-          Width="460"
+      <desktop:ResponsiveDialog
+          MaxWidth="460"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -6549,7 +6947,7 @@
             <Button Grid.Column="2" AutomationProperties.Name="Choose recorded session export file" Classes="primaryCommand" Click="OnConfirmRecordedSessionExportClick" Content="Choose file" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -6558,8 +6956,8 @@
         ZIndex="108"
         IsVisible="{Binding Recording.IsDeleteConfirmationOpen}"
         Background="#66000000">
-      <Border
-          Width="440"
+      <desktop:ResponsiveDialog
+          MaxWidth="440"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -6576,7 +6974,7 @@
             <Button Grid.Column="2" AutomationProperties.Name="Confirm delete recorded session" Classes="dangerCommand" Click="OnDeleteRecordedSessionClick" Content="Delete" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -6585,8 +6983,8 @@
         ZIndex="109"
         IsVisible="{Binding Recording.IsDeleteExecutionConfirmationOpen}"
         Background="#66000000">
-      <Border
-          Width="440"
+      <desktop:ResponsiveDialog
+          MaxWidth="440"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -6604,7 +7002,7 @@
             <Button Grid.Column="2" AutomationProperties.Name="Confirm delete recorded query" Classes="dangerCommand" Command="{Binding Recording.DeleteExecutionCommand}" Content="Delete query" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -6613,8 +7011,8 @@
         ZIndex="110"
         IsVisible="{Binding Recording.IsChainGenerationDialogOpen}"
         Background="#66000000">
-      <Border
-          Width="500"
+      <desktop:ResponsiveDialog
+          MaxWidth="500"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -6662,7 +7060,7 @@
             </Button>
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
     </Border>
 
     <Border
@@ -6671,8 +7069,8 @@
         ZIndex="109"
         IsVisible="{Binding IsGraphImportChoiceOpen}"
         Background="#66000000">
-      <Border
-          Width="500"
+      <desktop:ResponsiveDialog
+          MaxWidth="500"
           Padding="20"
           HorizontalAlignment="Center"
           VerticalAlignment="Center"
@@ -6715,7 +7113,35 @@
                 Content="Add to graph" />
           </Grid>
         </Grid>
-      </Border>
+      </desktop:ResponsiveDialog>
+    </Border>
+    <Border
+        Grid.RowSpan="3"
+        desktop:ModalDialog.IsEnabled="True"
+        ZIndex="111"
+        IsVisible="{Binding IsDeleteAutomationOpen}"
+        Background="#66000000">
+      <desktop:ResponsiveDialog
+          MaxWidth="440"
+          Padding="20"
+          Background="{DynamicResource RaisedSurfaceBrush}"
+          BorderBrush="{DynamicResource ControlBoundaryBrush}"
+          BorderThickness="1"
+          CornerRadius="6">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="14">
+          <TextBlock FontSize="{DynamicResource TypeTitleSize}" FontWeight="SemiBold" Text="Delete automation?" />
+          <TextBlock Grid.Row="1" FontWeight="SemiBold" Text="{Binding DeleteAutomationName}" TextWrapping="Wrap" />
+          <TextBlock
+              Grid.Row="2"
+              Classes="muted"
+              Text="The schedule and saved run history will be permanently deleted."
+              TextWrapping="Wrap" />
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <Button Grid.Column="1" Classes="command" Command="{Binding CloseDeleteAutomationCommand}" Content="Cancel" />
+            <Button Grid.Column="2" Classes="dangerCommand" Command="{Binding ConfirmDeleteAutomationCommand}" Content="Delete automation" />
+          </Grid>
+        </Grid>
+      </desktop:ResponsiveDialog>
     </Border>
   </Grid>
 </UserControl>

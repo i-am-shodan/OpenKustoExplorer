@@ -8,19 +8,21 @@ using OpenKustoExplorer.Application.Assistance;
 using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Language;
+using OpenKustoExplorer.Application.Local;
 using OpenKustoExplorer.Domain.Schema;
 using OpenKustoExplorer.Kusto.Execution;
 using OpenKustoExplorer.Kusto.Gateway.V1;
+using OpenKustoExplorer.Local;
 using OpenKustoExplorer.Web.Assistance;
 using OpenKustoExplorer.Web.Authentication;
 using static OpenKustoExplorer.Kusto.Gateway.V1.KustoGatewayContracts;
 
 namespace OpenKustoExplorer.Web.Kusto;
 
-/// <summary>
+/// <content>
 /// Maps the authenticated version-one Kusto gateway.
-/// </summary>
-internal static class KustoGatewayEndpoints
+/// </content>
+internal static partial class KustoGatewayEndpoints
 {
     /// <summary>
     /// Maps the same-origin Kusto gateway endpoints.
@@ -52,6 +54,10 @@ internal static class KustoGatewayEndpoints
             .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
         routes.MapPost(KustoGatewayRoutes.Query, ExecuteQueryAsync)
             .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
+        routes.MapPost(KustoGatewayRoutes.FederatedQuery, ExecuteFederatedQueryAsync)
+            .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
+        routes.MapPost(KustoGatewayRoutes.ShardedQuery, ExecuteShardedQueryAsync)
+            .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
         routes.MapPost(KustoGatewayRoutes.Graph, ExecuteGraphAsync)
             .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
         routes.MapGet(KustoGatewayRoutes.CopilotModels, GetCopilotModels);
@@ -60,6 +66,19 @@ internal static class KustoGatewayEndpoints
         routes.MapPost(KustoGatewayRoutes.Databases, GetDatabasesAsync)
             .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
         routes.MapPost(KustoGatewayRoutes.Schema, GetSchemaAsync)
+            .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
+        routes.MapGet(KustoGatewayRoutes.LocalCatalog, GetLocalCatalogAsync);
+        MapRecordingGateway(routes);
+        MapAgentGateway(routes);
+        routes.MapPost(KustoGatewayRoutes.LocalDatabase, CreateLocalDatabaseAsync)
+            .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
+        routes.MapDelete(KustoGatewayRoutes.LocalDatabase, DeleteLocalDatabaseAsync)
+            .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
+        routes.MapDelete(KustoGatewayRoutes.LocalTable, DeleteLocalTableAsync)
+            .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
+        routes.MapPost(KustoGatewayRoutes.LocalQuery, ExecuteLocalQueryAsync)
+            .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
+        routes.MapPost(KustoGatewayRoutes.LocalImport, ImportLocalDataAsync)
             .WithMetadata(new RequireAntiforgeryTokenAttribute(true));
         routes.MapDelete(
             $"{KustoGatewayRoutes.Operations}/{{operationId:guid}}",
@@ -122,13 +141,18 @@ internal static class KustoGatewayEndpoints
         KustoOperationRegistry operationRegistry,
         JsonTypeInfo<TRequest> typeInfo,
         Func<TRequest, Guid> getOperationId,
-        Func<TRequest, CancellationToken, Task<IResult>> executeAsync)
+        Func<TRequest, CancellationToken, Task<IResult>> executeAsync,
+        int maximumRequestByteCount = KustoGatewayRoutes.MaximumRequestByteCount)
         where TRequest : class
     {
         try
         {
             await antiforgery.ValidateRequestAsync(context).ConfigureAwait(false);
-            TRequest request = await ReadRequestAsync(context.Request, typeInfo, context.RequestAborted)
+            TRequest request = await ReadRequestAsync(
+                context.Request,
+                typeInfo,
+                context.RequestAborted,
+                maximumRequestByteCount)
                 .ConfigureAwait(false);
             Guid operationId = getOperationId(request);
             string ownerId = GetAccountId(context.User);
@@ -190,6 +214,272 @@ internal static class KustoGatewayEndpoints
                     response,
                     KustoGatewayJsonContext.Default.KustoGatewayQueryResponse);
             }).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> ExecuteFederatedQueryAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        KustoExecutionService executionService,
+        KustoOperationRegistry operationRegistry,
+        WebLocalhostWorkspaceRegistry workspaceRegistry,
+        IKustoFederatedQueryPlanner planner)
+    {
+        return await ExecuteGatewayRequestAsync(
+            context,
+            antiforgery,
+            operationRegistry,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalQueryRequest,
+            request => request.OperationId,
+            async (request, cancellationToken) =>
+            {
+                KustoLocalQueryRequest domainRequest = KustoGatewayMapper.ToDomainLocalQueryRequest(request);
+                IKustoLocalWorkspaceService workspace = workspaceRegistry.GetWorkspace(GetAccountId(context.User));
+                KustoFederatedQueryService service = new(planner, executionService, workspace);
+                KustoQueryResult result = await service.ExecuteAsync(
+                    domainRequest.QueryText,
+                    domainRequest.DatabaseName,
+                    cancellationToken).ConfigureAwait(false);
+                KustoGatewayQueryResponse response = KustoGatewayMapper.ToGatewayQueryResponse(result);
+                return CreateResponse(
+                    response,
+                    KustoGatewayJsonContext.Default.KustoGatewayQueryResponse);
+            }).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> ExecuteShardedQueryAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        KustoExecutionService executionService,
+        KustoOperationRegistry operationRegistry,
+        WebLocalhostWorkspaceRegistry workspaceRegistry)
+    {
+        return await ExecuteGatewayRequestAsync(
+            context,
+            antiforgery,
+            operationRegistry,
+            KustoGatewayJsonContext.Default.KustoGatewayShardedQueryRequest,
+            request => request.OperationId,
+            async (request, cancellationToken) =>
+            {
+                KustoShardedQueryRequest domainRequest = KustoGatewayMapper.ToDomainShardedQueryRequest(request);
+                IKustoLocalWorkspaceService workspace = workspaceRegistry.GetWorkspace(GetAccountId(context.User));
+                KustoShardedQueryService service = new(executionService, workspace);
+                KustoShardedQueryResult result = await service.ExecuteAsync(
+                    domainRequest,
+                    cancellationToken).ConfigureAwait(false);
+                KustoGatewayQueryResponse response = KustoGatewayMapper.ToGatewayQueryResponse(result.Result);
+                return CreateResponse(
+                    response,
+                    KustoGatewayJsonContext.Default.KustoGatewayQueryResponse);
+            }).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> CreateLocalDatabaseAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        KustoOperationRegistry operationRegistry,
+        WebLocalhostWorkspaceRegistry workspaceRegistry)
+    {
+        return await ExecuteGatewayRequestAsync(
+            context,
+            antiforgery,
+            operationRegistry,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalDatabaseRequest,
+            request => request.OperationId,
+            async (request, cancellationToken) =>
+            {
+                string databaseName = KustoGatewayMapper.ToDomainLocalDatabaseName(request);
+                IKustoLocalWorkspaceService workspace = workspaceRegistry.GetWorkspace(GetAccountId(context.User));
+                await workspace.CreateDatabaseAsync(databaseName, cancellationToken).ConfigureAwait(false);
+                KustoGatewayLocalCatalogResponse response = KustoGatewayMapper.ToGatewayLocalCatalog(
+                    await workspace.GetDatabasesAsync(cancellationToken).ConfigureAwait(false));
+                return CreateResponse(response, KustoGatewayJsonContext.Default.KustoGatewayLocalCatalogResponse);
+            }).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> ExecuteLocalQueryAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        KustoOperationRegistry operationRegistry,
+        WebLocalhostWorkspaceRegistry workspaceRegistry)
+    {
+        return await ExecuteGatewayRequestAsync(
+            context,
+            antiforgery,
+            operationRegistry,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalQueryRequest,
+            request => request.OperationId,
+            async (request, cancellationToken) =>
+            {
+                IKustoLocalWorkspaceService workspace = workspaceRegistry.GetWorkspace(GetAccountId(context.User));
+                KustoQueryResult result = await workspace.ExecuteAsync(
+                    KustoGatewayMapper.ToDomainLocalQueryRequest(request),
+                    cancellationToken).ConfigureAwait(false);
+                KustoGatewayQueryResponse response = KustoGatewayMapper.ToGatewayQueryResponse(result);
+                return CreateResponse(response, KustoGatewayJsonContext.Default.KustoGatewayQueryResponse);
+            }).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> DeleteLocalDatabaseAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        KustoOperationRegistry operationRegistry,
+        WebLocalhostWorkspaceRegistry workspaceRegistry)
+    {
+        return await ExecuteGatewayRequestAsync(
+            context,
+            antiforgery,
+            operationRegistry,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalDatabaseRequest,
+            request => request.OperationId,
+            async (request, cancellationToken) =>
+            {
+                string databaseName = KustoGatewayMapper.ToDomainLocalDatabaseName(request);
+                IKustoLocalWorkspaceService workspace = workspaceRegistry.GetWorkspace(GetAccountId(context.User));
+                await workspace.DeleteDatabaseAsync(databaseName, cancellationToken).ConfigureAwait(false);
+                KustoGatewayLocalCatalogResponse response = KustoGatewayMapper.ToGatewayLocalCatalog(
+                    await workspace.GetDatabasesAsync(cancellationToken).ConfigureAwait(false));
+                return CreateResponse(response, KustoGatewayJsonContext.Default.KustoGatewayLocalCatalogResponse);
+            }).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> DeleteLocalTableAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        KustoOperationRegistry operationRegistry,
+        WebLocalhostWorkspaceRegistry workspaceRegistry)
+    {
+        return await ExecuteGatewayRequestAsync(
+            context,
+            antiforgery,
+            operationRegistry,
+            KustoGatewayJsonContext.Default.KustoGatewayLocalTableRequest,
+            request => request.OperationId,
+            async (request, cancellationToken) =>
+            {
+                (string databaseName, string tableName) = KustoGatewayMapper.ToDomainLocalTableTarget(request);
+                IKustoLocalWorkspaceService workspace = workspaceRegistry.GetWorkspace(GetAccountId(context.User));
+                await workspace.DeleteTableAsync(databaseName, tableName, cancellationToken).ConfigureAwait(false);
+                KustoGatewayLocalCatalogResponse response = KustoGatewayMapper.ToGatewayLocalCatalog(
+                    await workspace.GetDatabasesAsync(cancellationToken).ConfigureAwait(false));
+                return CreateResponse(response, KustoGatewayJsonContext.Default.KustoGatewayLocalCatalogResponse);
+            }).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> GetLocalCatalogAsync(
+        HttpContext context,
+        WebLocalhostWorkspaceRegistry workspaceRegistry)
+    {
+        IKustoLocalWorkspaceService workspace = workspaceRegistry.GetWorkspace(GetAccountId(context.User));
+        await workspace.CreateDatabaseAsync("Scratch", context.RequestAborted).ConfigureAwait(false);
+        KustoGatewayLocalCatalogResponse response = KustoGatewayMapper.ToGatewayLocalCatalog(
+            await workspace.GetDatabasesAsync(context.RequestAborted).ConfigureAwait(false));
+        return CreateResponse(response, KustoGatewayJsonContext.Default.KustoGatewayLocalCatalogResponse);
+    }
+
+    private static async Task<IResult> ImportLocalDataAsync(
+        HttpContext context,
+        IAntiforgery antiforgery,
+        KustoOperationRegistry operationRegistry,
+        WebLocalhostWorkspaceRegistry workspaceRegistry)
+    {
+        string temporaryPath = Path.Combine(Path.GetTempPath(), $"oke-local-import-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await antiforgery.ValidateRequestAsync(context).ConfigureAwait(false);
+            Guid operationId = ParseRequiredGuidQuery(context.Request, "operationId");
+            string databaseName = GetRequiredQuery(context.Request, "databaseName");
+            string tableName = GetRequiredQuery(context.Request, "tableName");
+            string formatText = GetRequiredQuery(context.Request, "format");
+            if (!Enum.TryParse(formatText, ignoreCase: true, out KustoLocalDataFormat format)
+                || !Enum.IsDefined(format))
+            {
+                return CreateError("invalid_request", "The Localhost import format is invalid.", StatusCodes.Status400BadRequest);
+            }
+
+            string ownerId = GetAccountId(context.User);
+            using KustoOperationRegistry.OperationLease operation = operationRegistry.Begin(
+                operationId,
+                ownerId,
+                context.RequestAborted);
+            await using (FileStream staging = File.Create(temporaryPath))
+            {
+                await CopyBoundedAsync(
+                    context.Request.Body,
+                    staging,
+                    KustoGatewayRoutes.MaximumLocalImportByteCount,
+                    operation.CancellationToken).ConfigureAwait(false);
+            }
+
+            await using FileStream source = File.OpenRead(temporaryPath);
+            IKustoLocalWorkspaceService workspace = workspaceRegistry.GetWorkspace(ownerId);
+            KustoLocalTableInfo table = await workspace.ImportAsync(
+                source,
+                new KustoLocalImportRequest(databaseName, tableName, format),
+                operation.CancellationToken).ConfigureAwait(false);
+            KustoGatewayLocalImportResponse response = KustoGatewayMapper.ToGatewayLocalImportResponse(table);
+            return CreateResponse(response, KustoGatewayJsonContext.Default.KustoGatewayLocalImportResponse);
+        }
+        catch (AntiforgeryValidationException exception)
+        {
+            return CreateError("invalid_antiforgery_token", exception.Message, StatusCodes.Status400BadRequest);
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or InvalidDataException
+            or JsonException
+            or IOException)
+        {
+            return CreateError("invalid_request", exception.Message, StatusCodes.Status400BadRequest);
+        }
+        catch (OperationCanceledException)
+        {
+            return CreateError("operation_cancelled", "The Localhost import was cancelled.", 499);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+            {
+                File.Delete(temporaryPath);
+            }
+        }
+    }
+
+    private static async Task CopyBoundedAsync(
+        Stream source,
+        Stream destination,
+        int maximumByteCount,
+        CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[64 * 1024];
+        int totalByteCount = 0;
+        int read;
+        while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            totalByteCount = checked(totalByteCount + read);
+            if (totalByteCount > maximumByteCount)
+            {
+                throw new InvalidDataException("The Localhost import exceeds the Web upload limit.");
+            }
+
+            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static string GetRequiredQuery(HttpRequest request, string name)
+    {
+        string value = request.Query[name].ToString();
+        return string.IsNullOrWhiteSpace(value)
+            ? throw new ArgumentException($"The query parameter '{name}' is required.", nameof(request))
+            : value;
+    }
+
+    private static Guid ParseRequiredGuidQuery(HttpRequest request, string name)
+    {
+        return Guid.TryParse(GetRequiredQuery(request, name), out Guid value) && value != Guid.Empty
+            ? value
+            : throw new ArgumentException(
+                $"The query parameter '{name}' must be a non-empty GUID.",
+                nameof(request));
     }
 
     private static async Task<IResult> ExecuteCopilotAsync(
@@ -280,9 +570,15 @@ internal static class KustoGatewayEndpoints
 
         string? tenantId = user.FindFirstValue("tid")
             ?? user.FindFirstValue("http://schemas.microsoft.com/identity/claims/tenantid");
-        return string.IsNullOrWhiteSpace(tenantId)
-            ? objectId
-            : $"{objectId}.{tenantId}";
+        string? ownerScope = tenantId
+            ?? user.FindFirstValue("iss")
+            ?? user.Identity?.AuthenticationType;
+        if (string.IsNullOrWhiteSpace(ownerScope))
+        {
+            throw new UnauthorizedAccessException("The authenticated account has no stable identity scope.");
+        }
+
+        return $"{objectId}.{ownerScope}";
     }
 
     private static async Task<IResult> GetDatabasesAsync(
@@ -397,10 +693,11 @@ internal static class KustoGatewayEndpoints
     private static async Task<T> ReadRequestAsync<T>(
         HttpRequest request,
         JsonTypeInfo<T> typeInfo,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int maximumRequestByteCount = KustoGatewayRoutes.MaximumRequestByteCount)
         where T : class
     {
-        if (request.ContentLength > KustoGatewayRoutes.MaximumRequestByteCount)
+        if (request.ContentLength > maximumRequestByteCount)
         {
             throw new InvalidDataException("The gateway request exceeds the configured size limit.");
         }
@@ -412,7 +709,7 @@ internal static class KustoGatewayEndpoints
             .ReadAsync(readBuffer.AsMemory(), cancellationToken)
             .ConfigureAwait(false)) > 0)
         {
-            if (buffer.Length + bytesRead > KustoGatewayRoutes.MaximumRequestByteCount)
+            if (buffer.Length + bytesRead > maximumRequestByteCount)
             {
                 throw new InvalidDataException("The gateway request exceeds the configured size limit.");
             }

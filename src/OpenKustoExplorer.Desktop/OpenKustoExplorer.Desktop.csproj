@@ -5,6 +5,7 @@
     <ProjectReference Include="..\OpenKustoExplorer.Presentation\OpenKustoExplorer.Presentation.csproj" />
     <ProjectReference Include="..\OpenKustoExplorer.Infrastructure\OpenKustoExplorer.Infrastructure.csproj" />
     <ProjectReference Include="..\OpenKustoExplorer.Kusto\OpenKustoExplorer.Kusto.csproj" />
+    <ProjectReference Include="..\OpenKustoExplorer.Local\OpenKustoExplorer.Local.csproj" />
     <ProjectReference Include="..\OpenKustoExplorer.Portable\OpenKustoExplorer.Portable.csproj" />
   </ItemGroup>
 
@@ -24,7 +25,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <OutputType>WinExe</OutputType>
     <PublishAot>true</PublishAot>
-    <!-- Azure.AI.OpenAI emits aggregate warnings for generated serializers; see azure-sdk-for-net#45712. -->
+    <!-- Third-party import/evaluation libraries retain aggregate trim/AOT warnings; supported paths have native smoke coverage. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104;IL3053</WarningsNotAsErrors>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -33,6 +34,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\OpenKustoExplorer.ico" />
+    <InternalsVisibleTo Include="OpenKustoExplorer.Presentation.Tests" />
   </ItemGroup>
 
 </Project>

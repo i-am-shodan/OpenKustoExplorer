@@ -1,0 +1,101 @@
+<UserControl
+    x:Class="OpenKustoExplorer.Desktop.Controls.KustoTabSearchView"
+    x:CompileBindings="True"
+    x:DataType="presentation:KustoTabSearchViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:presentation="clr-namespace:OpenKustoExplorer.Presentation.Workbench;assembly=OpenKustoExplorer.Presentation"
+    Width="320"
+    Height="34">
+  <Grid>
+    <Border
+        x:Name="TabSearchContainer"
+        Background="{DynamicResource RaisedSurfaceBrush}"
+        BorderBrush="{DynamicResource ControlBoundaryBrush}"
+        BorderThickness="1"
+        CornerRadius="5">
+      <Grid ColumnDefinitions="34,*,30">
+        <LucideIcon
+            Grid.Column="0"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Kind="Search"
+            Size="15"
+            Foreground="{DynamicResource TextSecondaryBrush}" />
+        <TextBox
+            x:Name="TabSearchBox"
+            Grid.Column="1"
+            Height="32"
+            AutomationProperties.Name="Search all query tabs"
+            Background="Transparent"
+            BorderThickness="0"
+            KeyDown="OnSearchKeyDown"
+            Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+            ToolTip.Tip="Search all tabs (Ctrl+Shift+F)"
+            VerticalContentAlignment="Center"
+            PlaceholderText="Search all tabs" />
+        <Button
+            Grid.Column="2"
+            Width="26"
+            Height="26"
+            VerticalAlignment="Center"
+            AutomationProperties.Name="Clear tab search"
+            Classes="treeAction"
+            Command="{Binding CloseCommand}"
+            IsVisible="{Binding IsOpen}"
+            ToolTip.Tip="Clear search">
+          <LucideIcon Kind="X" Size="13" />
+        </Button>
+      </Grid>
+    </Border>
+    <Popup
+        x:Name="TabSearchPopup"
+        IsLightDismissEnabled="False"
+        IsOpen="{Binding IsOpen, Mode=OneWay}"
+        Placement="BottomEdgeAlignedRight"
+        PlacementTarget="{Binding #TabSearchContainer}"
+        VerticalOffset="6">
+      <Border
+          x:Name="TabSearchResultsPanel"
+          Width="420"
+          MaxWidth="420"
+          MaxHeight="430"
+          Padding="8"
+          Background="{DynamicResource RaisedSurfaceBrush}"
+          BorderBrush="{DynamicResource ControlBoundaryBrush}"
+          BorderThickness="1"
+          CornerRadius="6">
+        <Grid RowDefinitions="34,*">
+          <Grid Grid.Row="0" Margin="6,0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Across open tabs" TextTrimming="CharacterEllipsis" />
+            <TextBlock Grid.Column="1" Classes="tertiary" VerticalAlignment="Center" FontSize="{DynamicResource TypeSmallSize}" Text="{Binding Summary}" />
+          </Grid>
+          <ListBox
+              x:Name="TabSearchResults"
+              Grid.Row="1"
+              MaxHeight="370"
+              AutomationProperties.Name="Tab search results"
+              Background="Transparent"
+              BorderThickness="0"
+              IsVisible="{Binding HasResults}"
+              ItemsSource="{Binding Results}"
+              SelectionChanged="OnSearchSelectionChanged">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="presentation:KustoTabSearchResultViewModel">
+                <Grid Margin="7,4" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <TextBlock FontSize="{DynamicResource TypeCompactSize}" FontWeight="SemiBold" Text="{Binding DocumentTitle}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="1" Classes="tertiary" FontSize="{DynamicResource TypeMetadataSize}" Text="{Binding LocationText}" />
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" FontFamily="Cascadia Code, JetBrains Mono, Noto Sans Mono, monospace" FontSize="{DynamicResource TypeSmallSize}" Text="{Binding PreviewText}" TextTrimming="CharacterEllipsis" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <StackPanel Grid.Row="1" Margin="18,28" HorizontalAlignment="Center" IsVisible="{Binding !HasResults}" Spacing="6">
+            <LucideIcon HorizontalAlignment="Center" Kind="SearchX" Size="20" Foreground="{DynamicResource TextTertiaryBrush}" />
+            <TextBlock Classes="muted" Text="No matches across open tabs" TextWrapping="Wrap" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Popup>
+  </Grid>
+</UserControl>

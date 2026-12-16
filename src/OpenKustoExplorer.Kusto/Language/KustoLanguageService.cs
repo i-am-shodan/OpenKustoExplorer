@@ -19,7 +19,137 @@ public sealed class KustoLanguageService : IKustoLanguageService
 {
     private readonly Lock scriptCacheLock = new();
     private KustoDatabaseSchema? cachedDatabaseSchema;
+    private KustoDatabaseSchema[] cachedKnownDatabaseSchemas = [];
     private CodeScript? cachedScript;
+
+    /// <inheritdoc />
+    public IReadOnlyList<OpenKustoExplorer.Application.Connections.KustoDataSourceTarget> GetReferencedDataSources(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        try
+        {
+            return KustoFederatedQueryPlanner.GetReferencedDataSources(text);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or UriFormatException)
+        {
+            return [];
+        }
+    }
+
+    /// <inheritdoc />
+    public string? GetLocalQueryValidationError(string text, string localDatabaseName)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentException.ThrowIfNullOrWhiteSpace(localDatabaseName);
+        try
+        {
+            KustoFederatedQueryPlanner planner = new();
+            string localText = planner.TryPlan(text, localDatabaseName, out KustoFederatedQueryPlan? plan)
+                ? plan!.LocalQueryText
+                : text;
+            string? unsupported = null;
+            KustoCode.Parse(localText).Syntax.WalkNodes(node =>
+            {
+                unsupported ??= node switch
+                {
+                    MakeSeriesOperator => "make-series",
+                    FunctionCallExpression call when string.Equals(call.Name.SimpleName, "split", StringComparison.OrdinalIgnoreCase) => "split()",
+                    _ => null,
+                };
+            });
+            return unsupported is null ? null : $"Localhost cannot execute '{unsupported}' in its NativeAOT-compatible local engine. Use supported tabular KQL or keep this operation inside a remote-only let expression.";
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or UriFormatException)
+        {
+            return exception.Message;
+        }
+    }
+
+    /// <inheritdoc />
+    public KustoTimeShardRewrite? TryCreateTimeShardRewrite(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        KustoCode code = KustoCode.Parse(text);
+        if (code.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+        {
+            return null;
+        }
+
+        bool hasParameters = false;
+        List<(int Start, int Length, string TimestampExpression, TimeSpan Lookback)> candidates = [];
+        code.Syntax.WalkNodes(node =>
+        {
+            if (node is QueryParametersStatement)
+            {
+                hasParameters = true;
+            }
+            else if (node is FilterOperator filter)
+            {
+                filter.Condition.WalkNodes(condition =>
+                {
+                    if (TryCreateTimeShardCandidate(
+                        condition,
+                        text,
+                        out (int Start, int Length, string TimestampExpression, TimeSpan Lookback) candidate))
+                    {
+                        candidates.Add(candidate);
+                    }
+                });
+            }
+        });
+        if (hasParameters || candidates.Count != 1)
+        {
+            return null;
+        }
+
+        (int start, int length, string timestampExpression, TimeSpan lookback) = candidates[0];
+        string startParameterName = CreateUniqueShardParameterName(text, "oke_shard_start");
+        string endParameterName = CreateUniqueShardParameterName(text, "oke_shard_end");
+        string predicate = string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"({timestampExpression} >= {startParameterName} and {timestampExpression} < {endParameterName})");
+        StringBuilder rewritten = new(text);
+        rewritten.Remove(start, length);
+        rewritten.Insert(start, predicate);
+        rewritten.Insert(
+            0,
+            $"declare query_parameters({startParameterName}:datetime, {endParameterName}:datetime);{Environment.NewLine}");
+        string queryText = rewritten.ToString();
+        if (KustoCode.Parse(queryText).GetDiagnostics()
+            .Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+        {
+            return null;
+        }
+
+        return new KustoTimeShardRewrite(
+            queryText,
+            startParameterName,
+            endParameterName,
+            lookback,
+            timestampExpression);
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<KustoDeclaredQueryParameter> GetDeclaredQueryParameters(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        List<KustoDeclaredQueryParameter> parameters = [];
+        KustoCode.Parse(text).Syntax.WalkNodes(node =>
+        {
+            if (node is not QueryParametersStatement statement)
+            {
+                return;
+            }
+
+            parameters.AddRange(statement.Parameters
+                .Select(item => item.Element.NameAndType)
+                .Where(declaration => declaration.Type is PrimitiveTypeExpression)
+                .Select(declaration => new KustoDeclaredQueryParameter(
+                    declaration.Name.SimpleName,
+                    ((PrimitiveTypeExpression)declaration.Type).Type.ValueText.ToLowerInvariant())));
+        });
+        return parameters;
+    }
 
     /// <inheritdoc />
     public KustoGraphQueryPlan? GetGraphQueryPlanAtPosition(string text, int caretPosition)
@@ -99,20 +229,7 @@ public sealed class KustoLanguageService : IKustoLanguageService
 
         if (block is not null)
         {
-            RenderOperator? renderOperator = null;
-            KustoCode.Parse(block.Text).Syntax.WalkNodes(node =>
-            {
-                if (node is RenderOperator candidate)
-                {
-                    renderOperator = candidate;
-                }
-            });
-
-            if (renderOperator is not null
-                && KustoVisualization.TryParseKind(renderOperator.ChartType.ValueText, out KustoVisualizationKind kind))
-            {
-                visualization = new KustoVisualization(kind);
-            }
+            visualization = KustoRenderInstructionsParser.Extract(block.Text).Visualization;
         }
 
         return visualization;
@@ -125,13 +242,24 @@ public sealed class KustoLanguageService : IKustoLanguageService
         KustoDatabaseSchema databaseSchema,
         CancellationToken cancellationToken = default)
     {
+        return GetSyntaxHelp(text, position, databaseSchema, [], cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public KustoSyntaxHelp? GetSyntaxHelp(
+        string text,
+        int position,
+        KustoDatabaseSchema databaseSchema,
+        IReadOnlyList<KustoDatabaseSchema> knownDatabaseSchemas,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(databaseSchema);
         ArgumentOutOfRangeException.ThrowIfNegative(position);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(position, text.Length);
         cancellationToken.ThrowIfCancellationRequested();
 
-        CodeScript script = GetOrUpdateScript(text, databaseSchema);
+        CodeScript script = GetOrUpdateScript(text, databaseSchema, knownDatabaseSchemas);
         return CreateSyntaxHelp(text, position, script, cancellationToken);
     }
 
@@ -142,8 +270,19 @@ public sealed class KustoLanguageService : IKustoLanguageService
         KustoDatabaseSchema databaseSchema,
         CancellationToken cancellationToken = default)
     {
+        return Analyze(text, caretPosition, databaseSchema, [], cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public KustoLanguageAnalysis Analyze(
+        string text,
+        int caretPosition,
+        KustoDatabaseSchema databaseSchema,
+        IReadOnlyList<KustoDatabaseSchema> knownDatabaseSchemas,
+        CancellationToken cancellationToken)
+    {
         ValidateAnalysisRequest(text, caretPosition, databaseSchema, cancellationToken);
-        CodeScript script = GetOrUpdateScript(text, databaseSchema);
+        CodeScript script = GetOrUpdateScript(text, databaseSchema, knownDatabaseSchemas);
         return AnalyzeCore(
             text,
             caretPosition,
@@ -160,8 +299,19 @@ public sealed class KustoLanguageService : IKustoLanguageService
         KustoDatabaseSchema databaseSchema,
         CancellationToken cancellationToken = default)
     {
+        return AnalyzeDocument(text, caretPosition, databaseSchema, [], cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public KustoLanguageAnalysis AnalyzeDocument(
+        string text,
+        int caretPosition,
+        KustoDatabaseSchema databaseSchema,
+        IReadOnlyList<KustoDatabaseSchema> knownDatabaseSchemas,
+        CancellationToken cancellationToken)
+    {
         ValidateAnalysisRequest(text, caretPosition, databaseSchema, cancellationToken);
-        CodeScript script = GetOrUpdateScript(text, databaseSchema);
+        CodeScript script = GetOrUpdateScript(text, databaseSchema, knownDatabaseSchemas);
         return AnalyzeCore(
             text,
             caretPosition,
@@ -288,10 +438,10 @@ public sealed class KustoLanguageService : IKustoLanguageService
         string elementText = text.Substring(element.Start, element.Length);
         _ = KustoHelpCatalog.TryGet(elementText, out KustoHelpCatalogEntry? catalogEntry);
         QuickInfoItem? semanticItem = null;
-        string? semanticDescription = null;
+        QuickInfo? quickInfo = null;
         if (catalogEntry?.Signature is null)
         {
-            QuickInfo quickInfo = block.Service.GetQuickInfo(
+            quickInfo = block.Service.GetQuickInfo(
                 helpPosition,
                 QuickInfoOptions.Default.WithShowDiagnostics(false),
                 cancellationToken);
@@ -301,31 +451,36 @@ public sealed class KustoLanguageService : IKustoLanguageService
                     or QuickInfoKind.Literal
                     or QuickInfoKind.Warning
                     or QuickInfoKind.Suggestion));
-            semanticDescription = quickInfo.Items
-                .FirstOrDefault(item => item.Kind == QuickInfoKind.Text && !string.IsNullOrWhiteSpace(item.Text))
-                ?.Text;
         }
 
-        string? signature = semanticItem?.Text;
+        if (catalogEntry is not null)
+        {
+            return new KustoSyntaxHelp(
+                catalogEntry.Title,
+                catalogEntry.Kind,
+                semanticItem?.Text ?? catalogEntry.Signature,
+                catalogEntry.Description,
+                element.Start,
+                element.Length,
+                catalogEntry.DocumentationUri);
+        }
 
-        if (catalogEntry is null && semanticItem is null)
+        if (semanticItem is null)
         {
             return null;
         }
 
-        string title = catalogEntry?.Title ?? elementText;
-        string kind = catalogEntry?.Kind ?? GetHelpKind(semanticItem!.Kind);
-        string description = catalogEntry?.Description
-            ?? semanticDescription
-            ?? GetSemanticDescription(semanticItem!.Kind);
+        string? semanticDescription = quickInfo?.Items
+            .FirstOrDefault(item => item.Kind == QuickInfoKind.Text && !string.IsNullOrWhiteSpace(item.Text))
+            ?.Text;
         return new KustoSyntaxHelp(
-            title,
-            kind,
-            signature ?? catalogEntry?.Signature,
-            description,
+            elementText,
+            GetHelpKind(semanticItem.Kind),
+            semanticItem.Text,
+            semanticDescription ?? GetSemanticDescription(semanticItem.Kind),
             element.Start,
             element.Length,
-            catalogEntry?.DocumentationUri);
+            null);
     }
 
     private static KustoGraphQueryPlan? CreateGraphQueryPlan(
@@ -395,6 +550,80 @@ public sealed class KustoLanguageService : IKustoLanguageService
         }
 
         return prefix;
+    }
+
+    private static string CreateUniqueShardParameterName(string queryText, string baseName)
+    {
+        string name = baseName;
+        int suffix = 1;
+        while (queryText.Contains(name, StringComparison.Ordinal))
+        {
+            name = $"{baseName}_{suffix}";
+            suffix++;
+        }
+
+        return name;
+    }
+
+    private static bool TryCreateTimeShardCandidate(
+        SyntaxNode node,
+        string queryText,
+        out (int Start, int Length, string TimestampExpression, TimeSpan Lookback) candidate)
+    {
+        candidate = default;
+        NameReference? timestamp = null;
+        TimeSpan lookback = default;
+        if (node is BinaryExpression lowerBound
+            && lowerBound.Kind == SyntaxKind.GreaterThanOrEqualExpression
+            && lowerBound.Left is NameReference lowerBoundTimestamp
+            && TryGetAgoLookback(lowerBound.Right, out lookback))
+        {
+            timestamp = lowerBoundTimestamp;
+        }
+        else if (node is BetweenExpression between
+            && between.Kind == SyntaxKind.BetweenExpression
+            && between.Left is NameReference betweenTimestamp
+            && TryGetAgoLookback(between.Right.First, out lookback)
+            && IsNowCall(between.Right.Second))
+        {
+            timestamp = betweenTimestamp;
+        }
+
+        if (timestamp is null)
+        {
+            return false;
+        }
+
+        candidate = (
+            node.TextStart,
+            node.Width,
+            queryText.Substring(timestamp.TextStart, timestamp.Width),
+            lookback);
+        return true;
+    }
+
+    private static bool TryGetAgoLookback(Expression expression, out TimeSpan lookback)
+    {
+        lookback = default;
+        if (expression is not FunctionCallExpression call
+            || !string.Equals(call.Name.SimpleName, "ago", StringComparison.OrdinalIgnoreCase)
+            || call.ArgumentList.Expressions.Count != 1
+            || call.ArgumentList.Expressions[0].Element is not LiteralExpression literal
+            || literal.LiteralValueInfo.Value is not TimeSpan value
+            || value <= TimeSpan.Zero)
+        {
+            return false;
+        }
+
+        lookback = value;
+        return true;
+    }
+
+    private static bool IsNowCall(Expression expression)
+    {
+        return expression is FunctionCallExpression call
+            && string.Equals(call.Name.SimpleName, "now", StringComparison.OrdinalIgnoreCase)
+            && call.ArgumentList.Expressions.Count == 0;
     }
 
     private static MakeGraphOperator? FindNamedMakeGraphOperator(
@@ -584,19 +813,22 @@ public sealed class KustoLanguageService : IKustoLanguageService
         return result;
     }
 
-    private CodeScript GetOrUpdateScript(string text, KustoDatabaseSchema databaseSchema)
+    private CodeScript GetOrUpdateScript(string text, KustoDatabaseSchema databaseSchema, IReadOnlyList<KustoDatabaseSchema> knownDatabaseSchemas)
     {
+        ArgumentNullException.ThrowIfNull(knownDatabaseSchemas);
         lock (scriptCacheLock)
         {
-            if (cachedScript is not null && ReferenceEquals(cachedDatabaseSchema, databaseSchema))
+            if (cachedScript is not null && ReferenceEquals(cachedDatabaseSchema, databaseSchema)
+                && cachedKnownDatabaseSchemas.SequenceEqual(knownDatabaseSchemas))
             {
                 cachedScript = cachedScript.WithText(text);
             }
             else
             {
-                GlobalState globalState = KustoGlobalStateFactory.Create(databaseSchema);
+                GlobalState globalState = KustoGlobalStateFactory.Create(databaseSchema, knownDatabaseSchemas);
                 cachedScript = CodeScript.From(text, globalState);
                 cachedDatabaseSchema = databaseSchema;
+                cachedKnownDatabaseSchemas = knownDatabaseSchemas.ToArray();
             }
 
             return cachedScript;

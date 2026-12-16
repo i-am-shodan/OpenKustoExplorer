@@ -21,13 +21,74 @@ jobs:
       - name: Install .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.401
+          dotnet-version: 10.0.405
 
       - name: Restore WebAssembly workload
         run: dotnet workload restore src/OpenKustoExplorer.Browser/OpenKustoExplorer.Browser.csproj
 
       - name: Restore and audit all dependencies
         run: dotnet restore OpenKustoExplorer.slnx -p:AuditPipeline=true
+
+  static-analysis:
+    name: Static analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.405
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.0
+          cache: npm
+          cache-dependency-path: tests/OpenKustoExplorer.BrowserSmoke/package-lock.json
+
+      - name: Restore static analysis workload
+        run: dotnet workload restore src/OpenKustoExplorer.Browser/OpenKustoExplorer.Browser.csproj
+
+      - name: Install static analysis dependencies
+        working-directory: tests/OpenKustoExplorer.BrowserSmoke
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Run static analysis
+        shell: pwsh
+        run: ./scripts/Validate-Changes.ps1 -Mode Static
+
+      - name: Summarize static analysis
+        if: always()
+        shell: pwsh
+        run: |
+          $complexity = 'artifacts/static-analysis/complexity/summary.md'
+          if (Test-Path -LiteralPath $complexity) {
+            Get-Content -LiteralPath $complexity | Add-Content $env:GITHUB_STEP_SUMMARY
+          }
+          $duplication = 'artifacts/static-analysis/duplication/jscpd-report.json'
+          if (Test-Path -LiteralPath $duplication) {
+            $total = (Get-Content -LiteralPath $duplication -Raw | ConvertFrom-Json).statistics.total
+            $percentage = ([double] $total.percentage).ToString('F2', [Globalization.CultureInfo]::InvariantCulture)
+            "`n## Duplication (Report Only)`n`n$($total.clones) clones; $percentage% duplicated lines across $($total.sources) analyzed files." |
+              Add-Content $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Upload static analysis reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: static-analysis
+          path: |
+            artifacts/static-analysis/complexity/*.json
+            artifacts/static-analysis/complexity/*.md
+            artifacts/static-analysis/duplication/*.json
+            artifacts/static-analysis/duplication/*.md
+          if-no-files-found: warn
+          retention-days: 14
 
   version:
     name: Resolve version
@@ -65,7 +126,7 @@ jobs:
 
   quality:
     name: Quality (${{ matrix.os }})
-    needs: [audit, version]
+    needs: [audit, version, static-analysis]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -89,7 +150,7 @@ jobs:
       - name: Install .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.401
+          dotnet-version: 10.0.405
 
       - name: Install Linux Native AOT prerequisites
         if: runner.os == 'Linux'
@@ -104,6 +165,10 @@ jobs:
       - name: Test coverage scripts
         shell: pwsh
         run: ./scripts/Test-CodeCoverageScripts.ps1
+
+      - name: Test local validation workflow
+        shell: pwsh
+        run: ./scripts/Test-ValidationScripts.ps1
 
       - name: Test macOS application bundle script
         shell: pwsh
@@ -126,7 +191,6 @@ jobs:
           }
 
       - name: Run tests
-        if: runner.os == 'Linux'
         run: dotnet test OpenKustoExplorer.slnx --configuration Release --no-build --no-restore --logger "console;verbosity=minimal"
 
       - name: Run tests with coverage
@@ -143,6 +207,7 @@ jobs:
           name: code-coverage
           path: |
             artifacts/coverage/raw/**/coverage.cobertura.xml
+            artifacts/coverage/raw/**/coverage.opencover.xml
             artifacts/coverage/summary.json
             artifacts/coverage/summary.md
           if-no-files-found: error
@@ -349,7 +414,7 @@ jobs:
 
   release:
     name: Create GitHub release
-    needs: [version, quality]
+    needs: [version, quality, browser-smoke, browser-visual]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -564,7 +629,8 @@ jobs:
 
   browser-smoke:
     name: Browser runtime smoke
-    runs-on: ubuntu-latest
+    # Playwright 1.55.1 does not support the Ubuntu 26.04 image now used by ubuntu-latest.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Check out repository
@@ -573,12 +639,12 @@ jobs:
       - name: Install .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.302
+          dotnet-version: 10.0.405
 
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24.22.0
           cache: npm
           cache-dependency-path: tests/OpenKustoExplorer.BrowserSmoke/package-lock.json
 
@@ -623,3 +689,59 @@ jobs:
             artifacts/browser-smoke-host.log
             artifacts/browser-smoke
           if-no-files-found: warn
+
+  browser-visual:
+    name: Browser visual regression
+    runs-on: windows-latest
+    # Includes an adaptive cold-runner warm-up and slow-runner startup allowances before timed captures.
+    timeout-minutes: 50
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # Real-time scanning of freshly installed browsers and build output saturates the runner for minutes.
+      - name: Disable Defender real-time scanning
+        shell: pwsh
+        continue-on-error: true
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.405
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.0
+          cache: npm
+          cache-dependency-path: tests/OpenKustoExplorer.BrowserSmoke/package-lock.json
+
+      - name: Restore WebAssembly workload
+        run: dotnet workload restore src/OpenKustoExplorer.Browser/OpenKustoExplorer.Browser.csproj
+
+      - name: Build Release Web host
+        run: dotnet build src/OpenKustoExplorer.Web/OpenKustoExplorer.Web.csproj --configuration Release -warnaserror
+
+      - name: Install visual test dependencies
+        working-directory: tests/OpenKustoExplorer.BrowserSmoke
+        run: npm ci
+
+      - name: Install supported visual engines
+        working-directory: tests/OpenKustoExplorer.BrowserSmoke
+        run: npx playwright install chromium webkit
+
+
+      - name: Compare desktop and mobile baselines
+        shell: pwsh
+        run: ./tests/OpenKustoExplorer.BrowserSmoke/run-power-user.ps1 -Suite Visual -NoBuild -OutputPath artifacts/browser-visual/summary.json
+
+      - name: Retain visual diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-visual
+          path: artifacts/browser-visual
+          if-no-files-found: error
+          retention-days: 14

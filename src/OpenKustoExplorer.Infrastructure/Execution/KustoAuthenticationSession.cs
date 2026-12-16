@@ -8,21 +8,24 @@ namespace OpenKustoExplorer.Infrastructure.Execution;
 /// </summary>
 internal sealed class KustoAuthenticationSession : IDisposable
 {
-    private readonly IPublicClientApplication publicClientApplication;
+    private readonly IKustoAuthenticationClient publicClientApplication;
     private readonly Action<AuthenticationResult> authenticationCompleted;
-    private readonly SemaphoreSlim tokenGate = new(1, 1);
+    private readonly KustoAuthenticationGate authenticationGate;
+    private readonly bool ownsAuthenticationGate;
     private readonly string[] scopes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="KustoAuthenticationSession"/> class.
     /// </summary>
     /// <param name="metadata">The cluster-advertised authentication settings.</param>
-    /// <param name="publicClientApplication">The process-lifetime shared MSAL public client.</param>
+    /// <param name="publicClientApplication">The process-lifetime shared authentication client.</param>
     /// <param name="authenticationCompleted">Records the successfully authenticated account.</param>
+    /// <param name="authenticationGate">The shared desktop authentication retry gate.</param>
     public KustoAuthenticationSession(
         KustoAuthenticationMetadata metadata,
-        IPublicClientApplication publicClientApplication,
-        Action<AuthenticationResult> authenticationCompleted)
+        IKustoAuthenticationClient publicClientApplication,
+        Action<AuthenticationResult> authenticationCompleted,
+        KustoAuthenticationGate? authenticationGate = null)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(publicClientApplication);
@@ -30,6 +33,8 @@ internal sealed class KustoAuthenticationSession : IDisposable
 
         this.publicClientApplication = publicClientApplication;
         this.authenticationCompleted = authenticationCompleted;
+        this.authenticationGate = authenticationGate ?? new KustoAuthenticationGate();
+        ownsAuthenticationGate = authenticationGate is null;
         scopes = [$"{metadata.ServiceResourceId.TrimEnd('/')}/.default"];
     }
 
@@ -40,23 +45,10 @@ internal sealed class KustoAuthenticationSession : IDisposable
     /// <returns>A bearer access token for the Kusto service.</returns>
     public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken)
     {
-        await tokenGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        AuthenticationResult? result;
-
-        try
-        {
-            result = await TryAcquireTokenSilentlyAsync(cancellationToken).ConfigureAwait(false);
-            result ??= await publicClientApplication
-                .AcquireTokenInteractive(scopes)
-                .WithUseEmbeddedWebView(false)
-                .ExecuteAsync(cancellationToken)
-                .ConfigureAwait(false);
-        }
-        finally
-        {
-            tokenGate.Release();
-        }
-
+        AuthenticationResult result = await authenticationGate.GetAccessTokenAsync(
+            TryAcquireTokenSilentlyAsync,
+            token => publicClientApplication.AcquireTokenInteractiveAsync(scopes, token),
+            cancellationToken).ConfigureAwait(false);
         authenticationCompleted(result);
         return result.AccessToken;
     }
@@ -64,7 +56,10 @@ internal sealed class KustoAuthenticationSession : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        tokenGate.Dispose();
+        if (ownsAuthenticationGate)
+        {
+            authenticationGate.Dispose();
+        }
     }
 
     private async Task<AuthenticationResult?> TryAcquireTokenSilentlyAsync(CancellationToken cancellationToken)
@@ -78,8 +73,7 @@ internal sealed class KustoAuthenticationSession : IDisposable
             try
             {
                 result = await publicClientApplication
-                    .AcquireTokenSilent(scopes, account)
-                    .ExecuteAsync(cancellationToken)
+                    .AcquireTokenSilentAsync(scopes, account, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (MsalUiRequiredException)

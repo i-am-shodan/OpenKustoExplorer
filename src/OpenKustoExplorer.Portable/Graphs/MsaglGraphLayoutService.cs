@@ -17,6 +17,7 @@ namespace OpenKustoExplorer.Portable.Graphs;
 /// </summary>
 public sealed class MsaglGraphLayoutService : IGraphLayoutService
 {
+    private const int MaximumCachedLayoutCount = 4;
     private const double LayoutPadding = 48;
     private const double MaximumNodeWidth = 240;
     private const double MaximumReadableAspectRatio = 2.5;
@@ -24,15 +25,24 @@ public sealed class MsaglGraphLayoutService : IGraphLayoutService
     private const double MinimumNodeWidth = 128;
     private const double NodeHeight = 52;
     private const double TargetAspectRatio = 1.6;
+    private readonly LinkedList<CachedLayout> cache = new();
+    private readonly Lock cacheLock = new();
 
     /// <inheritdoc />
     public Task<GraphLayout> LayoutAsync(
         GraphViewport viewport,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(viewport);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.Run(() => CreateLayout(viewport, cancellationToken), cancellationToken);
+        return LayoutCoreAsync(null, viewport, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<GraphLayout> LayoutAsync(
+        GraphSnapshot snapshot,
+        GraphViewport viewport,
+        CancellationToken cancellationToken = default)
+    {
+        return LayoutCoreAsync(snapshot, viewport, cancellationToken);
     }
 
     private static GraphLayout CreateLayout(
@@ -210,5 +220,77 @@ public sealed class MsaglGraphLayoutService : IGraphLayoutService
         }
 
         geometryGraph.UpdateBoundingBox();
+    }
+
+    private Task<GraphLayout> LayoutCoreAsync(
+        GraphSnapshot? snapshot,
+        GraphViewport viewport,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(viewport);
+        if (viewport.Entities.Count > GraphStorageLimits.MaximumViewportEntityCount
+            || viewport.Relationships.Count > GraphStorageLimits.MaximumViewportRelationshipCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(viewport), "Graph layouts are limited to 500 nodes and 2,000 relationships.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (cacheLock)
+        {
+            LinkedListNode<CachedLayout>? entry = cache.First;
+            while (entry is not null)
+            {
+                if (entry.Value.Matches(snapshot, viewport))
+                {
+                    cache.Remove(entry);
+                    cache.AddFirst(entry);
+                    return Task.FromResult(entry.Value.Layout);
+                }
+
+                entry = entry.Next;
+            }
+        }
+
+        return Task.Run(
+            () =>
+            {
+                GraphLayout computed = CreateLayout(viewport, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                lock (cacheLock)
+                {
+                    CachedLayout? existing = cache.FirstOrDefault(entry => entry.Matches(snapshot, viewport));
+                    if (existing is not null)
+                    {
+                        return existing.Layout;
+                    }
+
+                    cache.AddFirst(new CachedLayout(snapshot, viewport, computed));
+                    if (cache.Count > MaximumCachedLayoutCount)
+                    {
+                        cache.RemoveLast();
+                    }
+                }
+
+                return computed;
+            },
+            cancellationToken);
+    }
+
+    private sealed record CachedLayout(GraphSnapshot? Snapshot, GraphViewport Viewport, GraphLayout Layout)
+    {
+        internal bool Matches(GraphSnapshot? snapshot, GraphViewport viewport)
+        {
+            return Snapshot == snapshot
+                && Viewport.Center == viewport.Center
+                && Viewport.IsTruncated == viewport.IsTruncated
+                && Viewport.Entities.Count == viewport.Entities.Count
+                && Viewport.Relationships.SequenceEqual(viewport.Relationships)
+                && Viewport.Entities.Zip(viewport.Entities).All(pair =>
+                    pair.First.Entity == pair.Second.Entity
+                    && string.Equals(pair.First.DisplayLabel, pair.Second.DisplayLabel, StringComparison.Ordinal)
+                    && pair.First.FirstDiscoveredAtUtc == pair.Second.FirstDiscoveredAtUtc
+                    && pair.First.LastUpdatedAtUtc == pair.Second.LastUpdatedAtUtc
+                    && pair.First.Degree == pair.Second.Degree);
+        }
     }
 }

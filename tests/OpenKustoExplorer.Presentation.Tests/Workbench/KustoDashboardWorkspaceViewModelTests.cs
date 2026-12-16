@@ -89,6 +89,34 @@ public sealed class KustoDashboardWorkspaceViewModelTests
         Assert.Contains("column 2", widget.LayoutAutomationText, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Verifies a manual save queued during publication cannot persist a proposal whose publication failed.
+    /// </summary>
+    /// <returns>A task that completes after the queued save is persisted.</returns>
+    [Fact]
+    public async Task QueuedSaveDoesNotPersistFailedPublication()
+    {
+        StubKustoDashboardStore store = new();
+        using KustoDashboardWorkspaceViewModel viewModel = new(store, new StubKustoQueryService());
+        TaskCompletionSource publicationSave = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.SaveHandler = _ => publicationSave.Task;
+        Task publication = viewModel.PublishReviewedDashboardAsync(new KustoDashboard(Guid.NewGuid(), "Proposal", "#EEF2F3", []));
+        store.SaveHandler = null;
+
+        viewModel.AddDashboard("Manual");
+        publicationSave.SetException(new IOException("Disk full"));
+
+        await Assert.ThrowsAsync<IOException>(() => publication);
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+        while (store.SavedCatalog is null)
+        {
+            await Task.Delay(10, timeout.Token);
+        }
+
+        Assert.Equal(["Manual"], store.SavedCatalog.Dashboards.Select(dashboard => dashboard.Title));
+        Assert.DoesNotContain(viewModel.Dashboards, dashboard => dashboard.Title == "Proposal");
+    }
+
     private sealed class StubKustoDashboardStore : IKustoDashboardStore
     {
         private readonly KustoDashboardCatalog catalog;
@@ -99,6 +127,8 @@ public sealed class KustoDashboardWorkspaceViewModelTests
         }
 
         public KustoDashboardCatalog? SavedCatalog { get; private set; }
+
+        public Func<KustoDashboardCatalog, Task>? SaveHandler { get; set; }
 
         public KustoDashboardCatalog Load()
         {
@@ -115,6 +145,11 @@ public sealed class KustoDashboardWorkspaceViewModelTests
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (SaveHandler is { } handler)
+            {
+                return handler(catalog);
+            }
+
             Save(catalog);
             return Task.CompletedTask;
         }

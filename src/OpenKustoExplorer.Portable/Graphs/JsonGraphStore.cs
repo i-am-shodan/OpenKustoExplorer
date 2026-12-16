@@ -424,8 +424,8 @@ public sealed class JsonGraphStore : IGraphStore, IGraphQueryService, IDisposabl
                         summary.Entity.CanonicalId.Trim(),
                         candidate.Entity.CanonicalId.Trim(),
                         StringComparison.OrdinalIgnoreCase))
-                        ? GraphEntityIdentityMatchKind.CanonicalId
-                        : GraphEntityIdentityMatchKind.DisplayLabel;
+                            ? GraphEntityIdentityMatchKind.CanonicalId
+                            : GraphEntityIdentityMatchKind.DisplayLabel;
                     GraphEntityIdentityCandidate[] group =
                     [
                         candidate,
@@ -513,7 +513,7 @@ public sealed class JsonGraphStore : IGraphStore, IGraphQueryService, IDisposabl
         int maximumRelationshipCount,
         CancellationToken cancellationToken = default)
     {
-        ValidatePositiveViewportLimits(maximumEntityCount, maximumRelationshipCount);
+        ValidateViewportLimits(maximumEntityCount, maximumRelationshipCount);
         return ExecuteReadAsync(
             document =>
             {
@@ -933,7 +933,8 @@ public sealed class JsonGraphStore : IGraphStore, IGraphQueryService, IDisposabl
 
     private static void ValidateWriteTarget(GraphDocument graph, GraphWriteTarget target)
     {
-        if (graph.ActiveGenerationId != target.ExpectedGenerationId)
+        if (graph.ActiveGenerationId != target.ExpectedGenerationId
+            || (target.ExpectedIngestionCount is long expected && GetActiveGeneration(graph).Ingestions.Count != expected))
         {
             throw new InvalidOperationException("The graph changed before the operation could be completed.");
         }

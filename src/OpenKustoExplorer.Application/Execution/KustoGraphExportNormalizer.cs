@@ -165,8 +165,8 @@ public sealed class KustoGraphExportNormalizer
             row.RelationshipType,
             DefaultRelationshipType,
             StringComparison.Ordinal)
-            ? []
-            : [row.RelationshipType];
+                ? []
+                : [row.RelationshipType];
         return new GraphRelationshipObservation(
             CreateObservationId(string.Concat("edge:", occurrenceId)),
             new GraphRelationshipKey(source, target, row.RelationshipType, row.Discriminator),

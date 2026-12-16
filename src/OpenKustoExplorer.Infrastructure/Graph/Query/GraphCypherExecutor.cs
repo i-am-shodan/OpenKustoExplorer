@@ -1096,6 +1096,7 @@ internal static class GraphCypherExecutor
     {
         private readonly string queryText;
         private readonly ReadOnlyCollection<Token> tokens;
+        private int expressionCount;
         private int index;
 
         internal Parser(string queryText)
@@ -1380,6 +1381,7 @@ internal static class GraphCypherExecutor
 
         private Expression ParseNot()
         {
+            RegisterExpression();
             if (MatchKeyword("NOT"))
             {
                 return new UnaryExpression(ParseNot());
@@ -1475,6 +1477,7 @@ internal static class GraphCypherExecutor
 
         private Expression ParseValueExpression(bool allowStar)
         {
+            RegisterExpression();
             Token token = Current;
 
             if (token.Kind is TokenKind.StringLiteral or TokenKind.Number
@@ -1588,6 +1591,15 @@ internal static class GraphCypherExecutor
             }
 
             throw new GraphCypherParseException(token.Start, token.Length, "Expected a string, number, Boolean, or null literal.");
+        }
+
+        private void RegisterExpression()
+        {
+            expressionCount++;
+            if (expressionCount > GraphQueryRequest.MaximumExpressionCount)
+            {
+                throw Failure($"Queries cannot contain more than {GraphQueryRequest.MaximumExpressionCount:N0} expressions.");
+            }
         }
 
         private int ParseBoundedInteger(string clauseName, int maximum)

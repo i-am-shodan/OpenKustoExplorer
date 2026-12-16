@@ -1,9 +1,11 @@
 using Microsoft.Extensions.FileProviders;
+using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Language;
 using OpenKustoExplorer.Kusto.Execution;
 using OpenKustoExplorer.Kusto.Gateway.V1;
 using OpenKustoExplorer.Kusto.Language;
 using OpenKustoExplorer.Web.Authentication;
+using OpenKustoExplorer.Web.Hosting.Agents;
 using OpenKustoExplorer.Web.Kusto;
 
 namespace OpenKustoExplorer.Web.Hosting;
@@ -72,7 +74,11 @@ public static class OpenKustoExplorerWebHostingExtensions
         services.AddSingleton<IHostAddressResolver, SystemHostAddressResolver>();
         services.AddSingleton<IKustoEndpointPolicy, PublicAdxEndpointPolicy>();
         services.AddSingleton<IKustoLanguageService, KustoLanguageService>();
+        services.AddSingleton<IKustoFederatedQueryPlanner, KustoFederatedQueryPlanner>();
         services.AddSingleton<KustoOperationRegistry>();
+        services.AddSingleton<WebAgentApprovalRegistry>();
+        services.AddSingleton<WebAgentExtensionRegistry>();
+        services.AddSingleton<WebLocalhostWorkspaceRegistry>();
         services
             .AddHttpClient<KustoExecutionService>()
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler

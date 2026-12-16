@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
+import { assertNonBlankScreenshot } from "./browser-validation.mjs";
 
 const baseUrl = process.env.OPEN_KUSTO_EXPLORER_WEB_URL ?? "http://127.0.0.1:5216";
 const outputPath = process.env.OPEN_KUSTO_EXPLORER_RESPONSIVENESS_OUTPUT
@@ -113,8 +114,8 @@ const captureViewport = async (page, viewport, name) => {
     `The result canvas does not fit the ${viewport.width}x${viewport.height} viewport.`);
   fs.mkdirSync(screenshotDirectory, { recursive: true });
   const screenshotPath = path.join(screenshotDirectory, name);
-  await page.screenshot({ path: screenshotPath });
-  assert.ok(fs.statSync(screenshotPath).size > 8000, `The screenshot '${name}' appears blank.`);
+  const screenshot = await page.screenshot({ path: screenshotPath });
+  assertNonBlankScreenshot(screenshot, name);
 };
 
 const measureAction = async (page, action) => {

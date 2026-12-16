@@ -31,6 +31,7 @@ public sealed class KustoVisualizationViewModel : ObservableObject
         "#4F62A8",
     ];
 
+    private readonly KustoVisualization visualization;
     private int revision;
 
     private KustoVisualizationViewModel(
@@ -48,6 +49,7 @@ public sealed class KustoVisualizationViewModel : ObservableObject
         IEnumerable<KustoChartSeriesViewModel> series,
         IEnumerable<KustoChartCardViewModel> cards)
     {
+        this.visualization = visualization;
         Kind = visualization.Kind;
         KindOption = visualization.KindOption;
         Title = title;
@@ -130,12 +132,12 @@ public sealed class KustoVisualizationViewModel : ObservableObject
     /// <summary>
     /// Gets the plotted y-axis minimum.
     /// </summary>
-    public double YMinimum { get; }
+    public double YMinimum { get; private set; }
 
     /// <summary>
     /// Gets the plotted y-axis maximum.
     /// </summary>
-    public double YMaximum { get; }
+    public double YMaximum { get; private set; }
 
     /// <summary>
     /// Gets human-readable x-axis ticks.
@@ -145,17 +147,17 @@ public sealed class KustoVisualizationViewModel : ObservableObject
     /// <summary>
     /// Gets human-readable y-axis ticks ordered from maximum to minimum.
     /// </summary>
-    public IReadOnlyList<KustoChartAxisTickViewModel> YAxisTicks { get; }
+    public IReadOnlyList<KustoChartAxisTickViewModel> YAxisTicks { get; private set; }
 
     /// <summary>
     /// Gets tick labels shown along the physical horizontal axis.
     /// </summary>
-    public IReadOnlyList<KustoChartAxisTickViewModel> HorizontalAxisTicks { get; }
+    public IReadOnlyList<KustoChartAxisTickViewModel> HorizontalAxisTicks { get; private set; }
 
     /// <summary>
     /// Gets tick labels shown along the physical vertical axis.
     /// </summary>
-    public IReadOnlyList<KustoChartAxisTickViewModel> VerticalAxisTicks { get; }
+    public IReadOnlyList<KustoChartAxisTickViewModel> VerticalAxisTicks { get; private set; }
 
     /// <summary>
     /// Gets the title shown along the physical horizontal axis.
@@ -246,7 +248,13 @@ public sealed class KustoVisualizationViewModel : ObservableObject
     /// <summary>
     /// Gets a value indicating whether this visualization uses a plotted canvas.
     /// </summary>
-    public bool IsPlot => Kind is not KustoVisualizationKind.Card and not KustoVisualizationKind.Table;
+    public bool IsPlot => Kind is not KustoVisualizationKind.Card and not KustoVisualizationKind.Table and not KustoVisualizationKind.TimePivot;
+
+    /// <summary>Gets a value indicating whether this visualization uses an interactive event pivot.</summary>
+    public bool IsTimePivot => TimePivot is not null;
+
+    /// <summary>Gets the specialized event-pivot state, when requested.</summary>
+    public KustoTimePivotViewModel? TimePivot { get; private init; }
 
     /// <summary>
     /// Attempts to infer chart roles and series from a result table and Kusto render instructions.
@@ -272,6 +280,10 @@ public sealed class KustoVisualizationViewModel : ObservableObject
         {
             viewModel = CreateCard(table, visualization);
             message = viewModel is null ? "Results contain no row for a card." : "Rendered card";
+        }
+        else if (visualization.Kind == KustoVisualizationKind.TimePivot)
+        {
+            viewModel = CreateTimePivot(table, visualization, out message);
         }
         else if (visualization.Kind != KustoVisualizationKind.Table)
         {
@@ -367,20 +379,49 @@ public sealed class KustoVisualizationViewModel : ObservableObject
         return viewModel;
     }
 
+    private static KustoVisualizationViewModel? CreateTimePivot(
+        KustoResultTable table,
+        KustoVisualization visualization,
+        out string message)
+    {
+        if (!KustoTimePivotViewModel.TryCreate(table, visualization, out KustoTimePivotViewModel? pivot, out message) || pivot is null)
+        {
+            return null;
+        }
+
+        return new KustoVisualizationViewModel(
+            visualization,
+            visualization.Title ?? "Time pivot",
+            pivot.StartTimeColumn,
+            string.Empty,
+            KustoChartAxisKind.Time,
+            pivot.WindowMinimum,
+            pivot.WindowMaximum,
+            0,
+            1,
+            [],
+            [],
+            [],
+            [])
+        {
+            TimePivot = pivot,
+        };
+    }
+
     private static KustoVisualizationViewModel? CreatePlot(
         KustoResultTable table,
         KustoVisualization visualization,
         out string message)
     {
-        int xColumnIndex = ResolveXColumnIndex(table.Columns, visualization);
-        int[] anomalyColumnIndexes = ResolveColumnIndexes(table.Columns, visualization.AnomalyColumns);
-        int[] yColumnIndexes = ResolveYColumnIndexes(table.Columns, visualization, xColumnIndex, anomalyColumnIndexes);
-        int[] seriesColumnIndexes = ResolveSeriesColumnIndexes(
-            table.Columns,
-            visualization,
-            xColumnIndex,
-            yColumnIndexes,
-            anomalyColumnIndexes);
+        string? unavailable = KustoVisualizationRoleResolver.GetUnavailableReason(table.Columns, visualization);
+        if (unavailable is not null)
+        {
+            message = unavailable;
+            return null;
+        }
+
+        (int xColumnIndex, int[] yColumnIndexes, int[] seriesColumnIndexes, int[] anomalyColumnIndexes) =
+            KustoVisualizationRoleResolver.Resolve(table.Columns, visualization);
         KustoVisualizationViewModel? viewModel = null;
         message = GetMissingRoleMessage(visualization.Kind, xColumnIndex, yColumnIndexes.Length);
 
@@ -609,18 +650,7 @@ public sealed class KustoVisualizationViewModel : ObservableObject
         List<string> categories)
     {
         double[] xValues = series.SelectMany(item => item.Points).Select(point => point.X).ToArray();
-        double[] yValues = GetScaleValues(series, visualization);
-        bool includeZero = visualization.Kind is KustoVisualizationKind.BarChart
-            or KustoVisualizationKind.ColumnChart
-            or KustoVisualizationKind.PieChart
-            or KustoVisualizationKind.PivotChart
-            or KustoVisualizationKind.TreeMap;
-        AxisScale yScale = CreateNumericScale(
-            yValues,
-            visualization.YMinimum,
-            visualization.YMaximum,
-            includeZero,
-            visualization.YAxisLogarithmic);
+        AxisScale yScale = CreateYScale(series, visualization);
         AxisScale xScale = CreateXScale(xValues, axisKind, categories, visualization.XAxisLogarithmic);
         string xTitle = visualization.XTitle ?? table.Columns[xColumnIndex].Name;
         string yTitle = visualization.YTitle ?? "Value";
@@ -642,8 +672,27 @@ public sealed class KustoVisualizationViewModel : ObservableObject
             []);
     }
 
+    private static AxisScale CreateYScale(
+        IEnumerable<KustoChartSeriesViewModel> series,
+        KustoVisualization visualization)
+    {
+        double[] values = GetScaleValues(series, visualization);
+        bool includeZero = visualization.Kind is KustoVisualizationKind.BarChart
+            or KustoVisualizationKind.ColumnChart
+            or KustoVisualizationKind.PieChart
+            or KustoVisualizationKind.PivotChart
+            or KustoVisualizationKind.TreeMap;
+
+        return CreateNumericScale(
+            values,
+            visualization.YMinimum,
+            visualization.YMaximum,
+            includeZero,
+            visualization.YAxisLogarithmic);
+    }
+
     private static double[] GetScaleValues(
-        ReadOnlyCollection<KustoChartSeriesViewModel> series,
+        IEnumerable<KustoChartSeriesViewModel> series,
         KustoVisualization visualization)
     {
         bool isStacked = visualization.Kind == KustoVisualizationKind.StackedAreaChart
@@ -797,136 +846,6 @@ public sealed class KustoVisualizationViewModel : ObservableObject
         return new AxisScale(axisMinimum, axisMaximum, ticks);
     }
 
-    private static int ResolveXColumnIndex(
-        IReadOnlyList<KustoResultColumn> columns,
-        KustoVisualization visualization)
-    {
-        int index = FindColumnIndex(columns, visualization.XColumn);
-
-        if (index < 0 && visualization.Kind is KustoVisualizationKind.TimeChart
-            or KustoVisualizationKind.AnomalyChart
-            or KustoVisualizationKind.TimePivot)
-        {
-            index = FindColumnIndex(columns, IsDateTimeColumn);
-        }
-
-        if (index < 0 && visualization.Kind is KustoVisualizationKind.LineChart
-            or KustoVisualizationKind.AreaChart
-            or KustoVisualizationKind.ScatterChart
-            or KustoVisualizationKind.StackedAreaChart)
-        {
-            index = FindColumnIndex(columns, column => IsDateTimeColumn(column) || IsNumericColumn(column));
-        }
-
-        if (index < 0 && columns.Count > 0 && !RequiresTimeAxis(visualization.Kind))
-        {
-            index = 0;
-        }
-
-        return index;
-    }
-
-    private static int[] ResolveYColumnIndexes(
-        IReadOnlyList<KustoResultColumn> columns,
-        KustoVisualization visualization,
-        int xColumnIndex,
-        int[] anomalyColumnIndexes)
-    {
-        int[] indexes = ResolveColumnIndexes(columns, visualization.YColumns);
-
-        if (indexes.Length == 0)
-        {
-            indexes = columns
-                .Select((column, index) => (Column: column, Index: index))
-                .Where(item => item.Index != xColumnIndex
-                    && !anomalyColumnIndexes.Contains(item.Index)
-                    && IsNumericColumn(item.Column))
-                .Select(item => item.Index)
-                .ToArray();
-        }
-
-        if (indexes.Length == 0 && visualization.Kind == KustoVisualizationKind.TimePivot)
-        {
-            indexes = [-1];
-        }
-
-        if (IsPartitionVisualization(visualization.Kind) && indexes.Length > 1)
-        {
-            indexes = [indexes[0]];
-        }
-
-        return indexes;
-    }
-
-    private static int[] ResolveSeriesColumnIndexes(
-        IReadOnlyList<KustoResultColumn> columns,
-        KustoVisualization visualization,
-        int xColumnIndex,
-        int[] yColumnIndexes,
-        int[] anomalyColumnIndexes)
-    {
-        int[] indexes = ResolveColumnIndexes(columns, visualization.SeriesColumns);
-
-        if (indexes.Length == 0 && !IsPartitionVisualization(visualization.Kind))
-        {
-            indexes = columns
-                .Select((column, index) => (Column: column, Index: index))
-                .Where(item => item.Index != xColumnIndex
-                    && !yColumnIndexes.Contains(item.Index)
-                    && !anomalyColumnIndexes.Contains(item.Index)
-                    && IsDimensionColumn(item.Column))
-                .Select(item => item.Index)
-                .ToArray();
-        }
-
-        return indexes;
-    }
-
-    private static int[] ResolveColumnIndexes(
-        IReadOnlyList<KustoResultColumn> columns,
-        IReadOnlyList<string> names)
-    {
-        int[] indexes = names
-            .Select(name => FindColumnIndex(columns, name))
-            .Where(index => index >= 0)
-            .Distinct()
-            .ToArray();
-
-        return indexes;
-    }
-
-    private static int FindColumnIndex(IReadOnlyList<KustoResultColumn> columns, string? name)
-    {
-        int index = -1;
-
-        if (!string.IsNullOrWhiteSpace(name))
-        {
-            index = FindColumnIndex(columns, column => string.Equals(
-                column.Name,
-                name,
-                StringComparison.OrdinalIgnoreCase));
-        }
-
-        return index;
-    }
-
-    private static int FindColumnIndex(
-        IReadOnlyList<KustoResultColumn> columns,
-        Func<KustoResultColumn, bool> predicate)
-    {
-        int matchingIndex = -1;
-
-        for (int index = 0; index < columns.Count && matchingIndex < 0; index++)
-        {
-            if (predicate(columns[index]))
-            {
-                matchingIndex = index;
-            }
-        }
-
-        return matchingIndex;
-    }
-
     private static bool TryGetXValue(
         IReadOnlyList<string> values,
         int xColumnIndex,
@@ -1048,11 +967,11 @@ public sealed class KustoVisualizationViewModel : ObservableObject
     {
         KustoChartAxisKind kind = KustoChartAxisKind.Category;
 
-        if (IsDateTimeColumn(column))
+        if (KustoVisualizationRoleResolver.IsDateTime(column))
         {
             kind = KustoChartAxisKind.Time;
         }
-        else if (IsNumericColumn(column))
+        else if (KustoVisualizationRoleResolver.IsNumeric(column))
         {
             kind = KustoChartAxisKind.Numeric;
         }
@@ -1060,42 +979,9 @@ public sealed class KustoVisualizationViewModel : ObservableObject
         return kind;
     }
 
-    private static bool IsDateTimeColumn(KustoResultColumn column)
-    {
-        return column.TypeName.Contains("datetime", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsDimensionColumn(KustoResultColumn column)
-    {
-        string typeName = column.TypeName;
-        return typeName.Contains("string", StringComparison.OrdinalIgnoreCase)
-            || typeName.Contains("bool", StringComparison.OrdinalIgnoreCase)
-            || typeName.Contains("guid", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsNumericColumn(KustoResultColumn column)
-    {
-        string typeName = column.TypeName;
-        return typeName.Contains("byte", StringComparison.OrdinalIgnoreCase)
-            || typeName.Contains("decimal", StringComparison.OrdinalIgnoreCase)
-            || typeName.Contains("double", StringComparison.OrdinalIgnoreCase)
-            || typeName.Contains("float", StringComparison.OrdinalIgnoreCase)
-            || typeName.Contains("int", StringComparison.OrdinalIgnoreCase)
-            || typeName.Contains("long", StringComparison.OrdinalIgnoreCase)
-            || typeName.Contains("real", StringComparison.OrdinalIgnoreCase)
-            || typeName.Contains("single", StringComparison.OrdinalIgnoreCase);
-    }
-
     private static bool IsPartitionVisualization(KustoVisualizationKind kind)
     {
         return kind is KustoVisualizationKind.PieChart or KustoVisualizationKind.TreeMap;
-    }
-
-    private static bool RequiresTimeAxis(KustoVisualizationKind kind)
-    {
-        return kind is KustoVisualizationKind.AnomalyChart
-            or KustoVisualizationKind.TimeChart
-            or KustoVisualizationKind.TimePivot;
     }
 
     private static bool TryParseNumber(string text, out double value)
@@ -1254,6 +1140,33 @@ public sealed class KustoVisualizationViewModel : ObservableObject
         }
     }
 
+    private void UpdateYAxisScale()
+    {
+        if (VisibleSeries.Count == 0)
+        {
+            return;
+        }
+
+        AxisScale scale = CreateYScale(VisibleSeries, visualization);
+        if (!double.IsFinite(scale.Minimum) || !double.IsFinite(scale.Maximum) || scale.Maximum <= scale.Minimum)
+        {
+            return;
+        }
+
+        YMinimum = scale.Minimum;
+        YMaximum = scale.Maximum;
+        YAxisTicks = Array.AsReadOnly(scale.Ticks.Reverse().ToArray());
+        HorizontalAxisTicks = IsHorizontalBar
+            ? Array.AsReadOnly(YAxisTicks.Reverse().ToArray())
+            : XAxisTicks;
+        VerticalAxisTicks = IsHorizontalBar ? XAxisTicks : YAxisTicks;
+        OnPropertyChanged(nameof(YMinimum));
+        OnPropertyChanged(nameof(YMaximum));
+        OnPropertyChanged(nameof(YAxisTicks));
+        OnPropertyChanged(nameof(HorizontalAxisTicks));
+        OnPropertyChanged(nameof(VerticalAxisTicks));
+    }
+
     private void OnSeriesPropertyChanged(object? sender, PropertyChangedEventArgs eventArguments)
     {
         if (eventArguments.PropertyName == nameof(KustoChartSeriesViewModel.IsVisible))
@@ -1265,6 +1178,7 @@ public sealed class KustoVisualizationViewModel : ObservableObject
                 VisibleSeries.Add(chartSeries);
             }
 
+            UpdateYAxisScale();
             Revision++;
             OnPropertyChanged(nameof(AreAllSeriesVisible));
             OnPropertyChanged(nameof(AllSeriesVisibilityActionText));

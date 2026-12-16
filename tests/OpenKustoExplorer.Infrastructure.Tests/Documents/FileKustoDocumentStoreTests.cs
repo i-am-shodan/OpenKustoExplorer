@@ -1,3 +1,4 @@
+using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Documents;
 using OpenKustoExplorer.Infrastructure.Documents;
 
@@ -126,6 +127,38 @@ public sealed class FileKustoDocumentStoreTests
             Assert.Null(restored.GroupName);
             Assert.True(restored.UseAlternatingRows);
             Assert.Empty(restored.ConditionalFormattingRules);
+        }
+        finally
+        {
+            Directory.Delete(directoryPath, true);
+        }
+    }
+
+    /// <summary>
+    /// Verifies a version-three Localhost target round-trips without a fake cluster URI.
+    /// </summary>
+    [Fact]
+    public void SaveAndLoadRoundTripsLocalhostTarget()
+    {
+        string directoryPath = CreateTemporaryDirectory();
+        string filePath = Path.Combine(directoryPath, "documents.json");
+        KustoDocument document = new(
+            Guid.NewGuid(),
+            "Local query",
+            "Events | count",
+            0,
+            KustoDataSourceTarget.CreateLocalhost("Scratch"));
+
+        try
+        {
+            FileKustoDocumentStore store = new(filePath);
+            store.Save(new KustoDocumentWorkspace([document], document.Id));
+
+            KustoDocument restored = Assert.Single(store.Load().Documents);
+
+            Assert.Equal(KustoDataSourceKind.Localhost, restored.Target?.Kind);
+            Assert.Equal("Scratch", restored.DatabaseName);
+            Assert.Null(restored.ClusterUri);
         }
         finally
         {

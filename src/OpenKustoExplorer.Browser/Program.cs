@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Browser;
+using OpenKustoExplorer.Application.Sessions;
 using OpenKustoExplorer.Browser.Storage;
 using OpenKustoExplorer.Kusto.Gateway.V1;
 using OpenKustoExplorer.Portable.Graphs;
@@ -69,22 +70,21 @@ internal static partial class Program
                         cancellationToken))
                 : BrowserPerformanceFixture.CreateGraphStoreAsync(),
             "managed.graph.loaded");
-        Task<JsonKustoRecordedSessionStore> recordedSessionStoreTask = LoadAndMarkAsync(
-            PerformanceFixture is null
-                ? JsonKustoRecordedSessionStore.CreateAsync(
-                    new BrowserRecordedSessionSnapshotStore(session.StoragePartition),
-                    invalidSnapshotHandler: (json, cancellationToken) => PreserveInvalidSnapshotAsync(
-                        session.StoragePartition,
-                        "recorded-sessions",
-                        "Recorded session",
-                        json,
-                        cancellationToken))
-                : BrowserPerformanceFixture.CreateRecordedSessionStoreAsync(),
+        Task<BrowserLocalhostWorkspaceService> localhostWorkspaceTask = LoadAndMarkAsync(
+            BrowserLocalhostWorkspaceService.CreateAsync(gatewayClient),
+            "managed.localhost.loaded");
+        Task<IKustoRecordedSessionArchiveStore> recordedSessionStoreTask = LoadAndMarkAsync(
+            CreateGatewayRecordedSessionStoreAsync(
+                gatewayClient,
+                session.StoragePartition,
+                localhostWorkspaceTask,
+                seedPerformanceData: PerformanceFixture is not null),
             "managed.sessions.loaded");
-        await Task.WhenAll(storesTask, graphStoreTask, recordedSessionStoreTask).ConfigureAwait(false);
+        await Task.WhenAll(storesTask, graphStoreTask, recordedSessionStoreTask, localhostWorkspaceTask).ConfigureAwait(false);
         BrowserWorkspaceStores stores = await storesTask.ConfigureAwait(false);
         JsonGraphStore graphStore = await graphStoreTask.ConfigureAwait(false);
-        JsonKustoRecordedSessionStore recordedSessionStore = await recordedSessionStoreTask.ConfigureAwait(false);
+        IKustoRecordedSessionArchiveStore recordedSessionStore = await recordedSessionStoreTask.ConfigureAwait(false);
+        BrowserLocalhostWorkspaceService localhostWorkspace = await localhostWorkspaceTask.ConfigureAwait(false);
         BrowserAppearanceSettingsStore appearanceSettingsStore = new(session.StoragePartition);
         BootstrapContext = new BrowserBootstrapContext(
             gatewayClient,
@@ -92,9 +92,26 @@ internal static partial class Program
             appearanceSettingsStore,
             graphStore,
             recordedSessionStore,
-            stores);
+            stores,
+            localhostWorkspace);
         BrowserInterop.MarkPerformance("managed.bootstrap.complete");
         await BuildAvaloniaApp().StartBrowserAppAsync("out").ConfigureAwait(false);
+    }
+
+    private static async Task<IKustoRecordedSessionArchiveStore> CreateGatewayRecordedSessionStoreAsync(
+        KustoGatewayClient gatewayClient,
+        string storagePartition,
+        Task<BrowserLocalhostWorkspaceService> localhostWorkspaceTask,
+        bool seedPerformanceData)
+    {
+        await BrowserStorageInterop
+            .DeleteAsync(storagePartition, "recorded-sessions")
+            .ConfigureAwait(false);
+        BrowserLocalhostWorkspaceService localhostWorkspace = await localhostWorkspaceTask.ConfigureAwait(false);
+        GatewayRecordedSessionStore store = new(gatewayClient, localhostWorkspace);
+        return seedPerformanceData
+            ? await BrowserPerformanceFixture.PrepareRecordedSessionStoreAsync(store).ConfigureAwait(false)
+            : store;
     }
 
     private static async Task<T> LoadAndMarkAsync<T>(Task<T> task, string milestone)

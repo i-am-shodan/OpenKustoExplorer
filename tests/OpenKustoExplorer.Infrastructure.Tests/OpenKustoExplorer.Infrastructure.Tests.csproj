@@ -9,7 +9,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="AGUI.Client" />
+    <PackageReference Include="AGUI.Server" />
     <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.Agents.AI.GitHub.Copilot" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
@@ -20,6 +23,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\OpenKustoExplorer.AotSmoke\OpenKustoExplorer.AotSmoke.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\OpenKustoExplorer.Agents\OpenKustoExplorer.Agents.csproj" />
     <ProjectReference Include="..\..\src\OpenKustoExplorer.Infrastructure\OpenKustoExplorer.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\OpenKustoExplorer.Portable\OpenKustoExplorer.Portable.csproj" />
   </ItemGroup>

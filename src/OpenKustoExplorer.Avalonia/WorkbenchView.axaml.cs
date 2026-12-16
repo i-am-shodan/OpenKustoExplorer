@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
@@ -12,6 +13,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -26,6 +28,7 @@ using OpenKustoExplorer.Application.Automations;
 using OpenKustoExplorer.Application.Diagnostics;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Graphs;
+using OpenKustoExplorer.Application.Local;
 using OpenKustoExplorer.Application.Sessions;
 using OpenKustoExplorer.Desktop.Appearance;
 using OpenKustoExplorer.Desktop.Controls;
@@ -43,6 +46,9 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private const double ActivityRailWidth = 48;
     private const double CompactLayoutBreakpoint = 1080;
     private const double CopilotPanelWidth = 440;
+    private const double ExplorerMaximumWidth = 600;
+    private const double ExplorerMinimumWidth = 220;
+    private const double MinimumQueryWorkspaceWidth = 420;
     private const double MobileLayoutBreakpoint = 620;
     private const int DashboardGridColumnCount = 48;
     private const int DashboardGridMaximumRowCount = 80;
@@ -87,6 +93,32 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         ("SyntaxVariableBrush", "#6D4600", "#FFFF00"),
     ];
 
+    private static readonly Dictionary<string, Func<WorkbenchView, MainWindowViewModel, bool>> ShardFixtureActions = new(StringComparer.Ordinal)
+    {
+        ["shard-open"] = OpenShardFixture,
+        ["shard-pending"] = IsShardFixturePending,
+        ["shard-configured"] = IsShardFixtureConfigured,
+        ["shard-update"] = UpdateShardFixture,
+        ["shard-start"] = FocusShardFixtureStart,
+        ["shard-end"] = FocusShardFixtureEnd,
+        ["shard-size"] = FocusShardFixtureSize,
+        ["shard-edited"] = IsShardFixtureEdited,
+    };
+
+    private static readonly Dictionary<string, Func<WorkbenchView, MainWindowViewModel, bool>> VisualizationFixtureActions = new(StringComparer.Ordinal)
+    {
+        ["visualization-open"] = OpenVisualizationFixture,
+        ["visualization-images"] = AreVisualizationFixtureImagesVisible,
+        ["visualization-picker-collapsed"] = IsVisualizationFixturePickerCollapsed,
+        ["visualization-example"] = ShowVisualizationFixtureExample,
+        ["visualization-pivot"] = RenderVisualizationFixturePivot,
+        ["visualization-pivot-ready"] = IsVisualizationFixturePivotReady,
+        ["visualization-add-slice"] = AddVisualizationFixtureSlice,
+        ["visualization-select-group"] = SelectVisualizationFixtureGroupAction,
+        ["visualization-open-example"] = OpenVisualizationFixtureExample,
+        ["visualization-example-ready"] = IsVisualizationFixtureExampleReady,
+    };
+
     private readonly CancellationTokenSource automationCancellationSource = new();
     private readonly ObservableCollection<SignedInUserAvatarViewModel> signedInUsers = [];
     private readonly DispatcherTimer resultColumnFilterCommitTimer;
@@ -118,8 +150,15 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private Point documentTabDragOrigin;
     private IPointer? documentTabPointer;
     private TabStrip? documentTabs;
+    private ToggleButton? documentTabsToggleButton;
     private KustoDocumentViewModel? draggedDocument;
     private Control? draggedDocumentTab;
+    private bool? explorerPaneOpenPreference;
+    private double explorerPaneWidth = 280;
+    private IPointer? explorerResizePointer;
+    private double explorerResizeStartPointerX;
+    private double explorerResizeStartWidth;
+    private Border? explorerResizeHandle;
     private int focusRegionIndex = -1;
     private Button? graphButton;
     private KustoGraphControl? graphCanvas;
@@ -198,7 +237,10 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private long pendingResultSearchOperationId;
     private string? pendingResultSearchText;
     private Task? performanceFixtureTask;
-    private int performanceRecordingNumber;
+    private Guid? visualizationFixtureDocumentId;
+    private string? visualizationFixtureQuery;
+    private int visualizationFixtureDocumentCount;
+    private string? performanceRecordingName;
     private ScrollViewer? resultScrollViewer;
     private TabControl? resultTabs;
     private ScrollBar? resultVerticalScrollBar;
@@ -208,8 +250,8 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private Button? sessionsButton;
     private ItemsControl? signedInUsersList;
     private RadioButton? systemThemeOption;
-    private TextBox? tabSearchBox;
-    private Border? tabSearchContainer;
+    private KustoTabSearchView? tabSearchView;
+    private ToggleButton? queryToolbarToggleButton;
     private Slider? textZoomSlider;
     private TextBlock? textZoomValue;
     private Button? updateButton;
@@ -312,6 +354,11 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     /// Occurs when the user invokes an available host-managed update.
     /// </summary>
     internal event EventHandler? OpenUpdateRequested;
+
+    /// <summary>
+    /// Gets the current Explorer pane width for Browser interaction verification.
+    /// </summary>
+    internal double ExplorerPaneWidth => explorerPaneWidth;
 
     /// <summary>
     /// Releases editor event subscriptions owned by this window.
@@ -454,6 +501,23 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     }
 
     /// <summary>
+    /// Renders a chart surface into a bitmap clipboard item matching the saved PNG.
+    /// </summary>
+    /// <param name="chartSurface">The rendered chart surface.</param>
+    /// <returns>A clipboard item containing the chart bitmap.</returns>
+    internal static DataTransferItem CreateChartClipboardItem(Control chartSurface)
+    {
+        ArgumentNullException.ThrowIfNull(chartSurface);
+        using RenderTargetBitmap rendered = RenderChartBitmap(chartSurface);
+        using MemoryStream png = new();
+        rendered.Save(png, PngBitmapEncoderOptions.Default);
+        png.Position = 0;
+
+        // The clipboard owns this bitmap until the platform has consumed it.
+        return DataTransferItem.Create(DataFormat.Bitmap, new Bitmap(png));
+    }
+
+    /// <summary>
     /// Focuses one constrained control used by the Browser performance fixture.
     /// </summary>
     /// <param name="target">The fixture target name.</param>
@@ -461,6 +525,17 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     internal bool FocusPerformanceTarget(string target)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(target);
+        if (target == "run-options-open")
+        {
+            return this.FindControl<SplitButton>("RunOptionsButton")?.Flyout?.IsOpen == true;
+        }
+
+        if (target is "explorer-open" or "explorer-closed")
+        {
+            return navigationSplitView is not null
+                && navigationSplitView.IsPaneOpen == (target == "explorer-open");
+        }
+
         Control? control = FindPerformanceTarget(target);
         if (control is null || !control.IsEffectivelyVisible)
         {
@@ -469,6 +544,36 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
         control.Focus();
         return true;
+    }
+
+    /// <summary>Exercises time-shard dialog editing without executing remote queries.</summary>
+    /// <param name="action">The constrained sharding fixture action.</param>
+    /// <returns>The action result, or <see langword="null"/> for another fixture feature.</returns>
+    internal bool? InvokeShardFixture(string action)
+    {
+        if (!action.StartsWith("shard-", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return DataContext is MainWindowViewModel model
+            && ShardFixtureActions.TryGetValue(action, out Func<WorkbenchView, MainWindowViewModel, bool>? invoke)
+            && invoke(this, model);
+    }
+
+    /// <summary>Exercises the shared visualization controls for a synthetic Browser smoke session.</summary>
+    /// <param name="action">The constrained visualization fixture action.</param>
+    /// <returns>The action result, or <see langword="null"/> for another fixture feature.</returns>
+    internal bool? InvokeVisualizationFixture(string action)
+    {
+        if (!action.StartsWith("visualization-", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return DataContext is MainWindowViewModel model
+            && VisualizationFixtureActions.TryGetValue(action, out Func<WorkbenchView, MainWindowViewModel, bool>? invoke)
+            && invoke(this, model);
     }
 
     /// <summary>
@@ -611,6 +716,30 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     }
 
     /// <summary>
+    /// Gets whether the fixture recording completed and its primary table is visible in Localhost Explorer.
+    /// </summary>
+    /// <returns><see langword="true"/> when recording and Explorer refresh both completed.</returns>
+    internal bool IsPerformanceRecordingReady()
+    {
+        if (performanceFixtureTask is not { IsCompletedSuccessfully: true }
+            || performanceRecordingName is null
+            || DataContext is not MainWindowViewModel viewModel
+            || viewModel.Recording.HasActiveRecording)
+        {
+            return false;
+        }
+
+        return viewModel.Clusters
+            .Where(cluster => cluster.IsLocalhost)
+            .SelectMany(cluster => cluster.Databases)
+            .Any(database => string.Equals(database.Name, performanceRecordingName, StringComparison.Ordinal)
+                && database.Tables.Any(table => string.Equals(
+                    table.Name,
+                    "Query_000001",
+                    StringComparison.Ordinal)));
+    }
+
+    /// <summary>
     /// Loads a deterministic query into the active document for a Browser fixture capture.
     /// </summary>
     /// <param name="queryText">The query text to load.</param>
@@ -678,6 +807,23 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         }
     }
 
+    private static bool SelectVisualizationFixtureGroup(MainWindowViewModel model)
+    {
+        if (model.Visualization?.TimePivot is not { } pivot || pivot.RefreshCommand.IsRunning)
+        {
+            return false;
+        }
+
+        KustoTimePivotRowViewModel? group = pivot.VisibleRows.FirstOrDefault(row => row.Depth == 1);
+        if (group is null)
+        {
+            return false;
+        }
+
+        pivot.SelectGroup(group);
+        return pivot.FilteredRowOrdinals.Count > 0 && pivot.FilteredRowOrdinals.Count < pivot.EventCount;
+    }
+
     private static async Task RunPerformanceRecordedQueryAsync(
         WorkbenchView view,
         MainWindowViewModel viewModel,
@@ -695,8 +841,8 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             }
 
             await viewModel.Recording.OpenRecordingCommand.ExecuteAsync(null);
-            view.performanceRecordingNumber++;
-            viewModel.Recording.NewSessionName = $"Performance recording {view.performanceRecordingNumber:N0}";
+            view.performanceRecordingName = $"Performance recording {Guid.NewGuid():N}";
+            viewModel.Recording.NewSessionName = view.performanceRecordingName;
             await viewModel.Recording.StartRecordingCommand.ExecuteAsync(null);
             viewModel.ShowQueryWorkbenchCommand.Execute(null);
             viewModel.QueryText = queryText;
@@ -816,6 +962,24 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         };
     }
 
+    private static bool TryGetLocalDataFormat(string fileName, out KustoLocalDataFormat format)
+    {
+        string extension = Path.GetExtension(fileName).ToLowerInvariant();
+        format = extension switch
+        {
+            ".csv" => KustoLocalDataFormat.Csv,
+            ".tsv" => KustoLocalDataFormat.Tsv,
+            ".json" => KustoLocalDataFormat.Json,
+            ".jsonl" => KustoLocalDataFormat.JsonLines,
+            ".xlsx" or ".xls" or ".xlsb" => KustoLocalDataFormat.Excel,
+            ".parquet" => KustoLocalDataFormat.Parquet,
+            ".txt" => KustoLocalDataFormat.Text,
+            _ => default,
+        };
+        return extension is
+            ".csv" or ".tsv" or ".json" or ".jsonl" or ".xlsx" or ".xls" or ".xlsb" or ".parquet" or ".txt";
+    }
+
     private static void OnDashboardWidgetKeyDown(object? sender, KeyEventArgs eventArguments)
     {
         bool isMove = eventArguments.KeyModifiers == KeyModifiers.Alt;
@@ -826,6 +990,43 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         {
             eventArguments.Handled = true;
         }
+    }
+
+    private static void OnFlyoutItemClick(object? sender, RoutedEventArgs eventArguments)
+    {
+        if (eventArguments.Source is not Button button
+            || button is ToggleButton
+            || sender is not Control content
+            || content.FindLogicalAncestorOfType<Popup>() is not { } popup)
+        {
+            return;
+        }
+
+        FlyoutBase? flyout = popup.PlacementTarget switch
+        {
+            SplitButton splitButton => splitButton.Flyout,
+            Button owner => owner.Flyout,
+            _ => null,
+        };
+        ICommand? command = button.Command;
+        object? parameter = button.CommandParameter;
+        if (command is not null)
+        {
+            // Opening a dialog disables the owner and closes its native popup while the click is still being
+            // processed, which leaves desktop pointer state stale until the next click. Run it afterwards instead.
+            eventArguments.Handled = true;
+        }
+
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                flyout?.Hide();
+                if (command?.CanExecute(parameter) == true)
+                {
+                    command.Execute(parameter);
+                }
+            },
+            DispatcherPriority.Input);
     }
 
     private static void OnResultRowContainerPrepared(object? sender, ContainerPreparedEventArgs eventArguments)
@@ -850,9 +1051,130 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         return control;
     }
 
+    private static bool OpenShardFixture(WorkbenchView view, MainWindowViewModel model)
+    {
+        model.QueryText = "RawLogs\n| where FirstConnection >= ago(3d)\n| summarize by Protocol";
+        model.CaretPosition = model.QueryText.Length;
+        model.OpenShardQueryCommand.Execute(null);
+        return model.HasPendingShardQueryRewrite;
+    }
+
+    private static bool IsShardFixturePending(WorkbenchView view, MainWindowViewModel model)
+        => model.IsShardQueryOpen && model.HasPendingShardQueryRewrite;
+
+    private static bool IsShardFixtureConfigured(WorkbenchView view, MainWindowViewModel model)
+        => model.IsShardQueryOpen && model.HasShardQueryConfiguration;
+
+    private static bool UpdateShardFixture(WorkbenchView view, MainWindowViewModel model)
+    {
+        if (model.HasPendingShardQueryRewrite)
+        {
+            model.ApplyShardQueryRewriteCommand.Execute(null);
+        }
+
+        return model.HasShardQueryConfiguration && model.ShardConfiguration.UseTimeDimension;
+    }
+
+    private static bool IsShardFixtureEdited(WorkbenchView view, MainWindowViewModel model)
+        => model.ShardConfiguration.StartUtcText == "2026-10-20T00:00:00Z"
+            && model.ShardConfiguration.EndUtcText == "2026-10-20T06:00:00Z"
+            && Math.Abs(model.ShardConfiguration.IntervalHours - 2) < 0.001
+            && model.ShardConfiguration.PreviewText == "3 requests";
+
+    private static bool FocusShardFixtureInput(WorkbenchView view, string name, bool numeric)
+    {
+        TextBox? input = numeric
+            ? view.GetVisualDescendants().OfType<NumericUpDown>()
+                .FirstOrDefault(control => AutomationProperties.GetName(control) == name)?
+                .GetVisualDescendants().OfType<TextBox>().FirstOrDefault()
+            : view.GetVisualDescendants().OfType<TextBox>()
+                .FirstOrDefault(control => AutomationProperties.GetName(control) == name);
+        return input is { IsEffectivelyVisible: true, IsEnabled: true, IsReadOnly: false } && input.Focus();
+    }
+
+    private static bool FocusShardFixtureStart(WorkbenchView view, MainWindowViewModel model)
+        => FocusShardFixtureInput(view, "Start UTC", numeric: false);
+
+    private static bool FocusShardFixtureEnd(WorkbenchView view, MainWindowViewModel model)
+        => FocusShardFixtureInput(view, "End UTC (exclusive)", numeric: false);
+
+    private static bool FocusShardFixtureSize(WorkbenchView view, MainWindowViewModel model)
+        => FocusShardFixtureInput(view, "Interval hours", numeric: true);
+
+    private static bool OpenVisualizationFixture(WorkbenchView view, MainWindowViewModel model)
+    {
+        model.SelectedOutputTabIndex = 1;
+        if (!model.VisualizationWorkspace.IsPickerVisible)
+        {
+            model.VisualizationWorkspace.ChangeVisualizationCommand.Execute(null);
+        }
+
+        return true;
+    }
+
+    private static bool AreVisualizationFixtureImagesVisible(WorkbenchView view, MainWindowViewModel model)
+        => view.GetVisualDescendants().OfType<KustoVisualizationPreview>().Count(image => image.Source is not null && image.IsEffectivelyVisible) == 14;
+
+    private static bool IsVisualizationFixturePickerCollapsed(WorkbenchView view, MainWindowViewModel model)
+        => !model.VisualizationWorkspace.IsPickerVisible
+            && view.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Change visualization");
+
+    private static bool ShowVisualizationFixtureExample(WorkbenchView view, MainWindowViewModel model)
+    {
+        model.VisualizationWorkspace.SelectedChoice = model.VisualizationWorkspace.Choices.Single(choice => choice.Kind == KustoVisualizationKind.TimePivot);
+        model.VisualizationWorkspace.ShowExample = true;
+        return true;
+    }
+
+    private static bool RenderVisualizationFixturePivot(WorkbenchView view, MainWindowViewModel model)
+    {
+        model.VisualizationWorkspace.ShowExample = false;
+        model.RenderVisualizationCommand.Execute(nameof(KustoVisualizationKind.TimePivot));
+        return true;
+    }
+
+    private static bool IsVisualizationFixturePivotReady(WorkbenchView view, MainWindowViewModel model)
+        => model.Visualization?.TimePivot is { EventCount: > 0 }
+            && view.GetVisualDescendants().OfType<KustoTimePivotTimeline>().Any(control => control.IsEffectivelyVisible);
+
+    private static bool AddVisualizationFixtureSlice(WorkbenchView view, MainWindowViewModel model)
+    {
+        model.Visualization?.TimePivot?.AddSlice("Region");
+        return true;
+    }
+
+    private static bool SelectVisualizationFixtureGroupAction(WorkbenchView view, MainWindowViewModel model)
+        => SelectVisualizationFixtureGroup(model);
+
+    private static bool OpenVisualizationFixtureExample(WorkbenchView view, MainWindowViewModel model)
+    {
+        view.visualizationFixtureDocumentId = model.SelectedDocument?.Id;
+        view.visualizationFixtureQuery = model.QueryText;
+        view.visualizationFixtureDocumentCount = model.Documents.Count;
+        model.VisualizationWorkspace.OpenExampleCommand.Execute(null);
+        return true;
+    }
+
+    private static bool IsVisualizationFixtureExampleReady(WorkbenchView view, MainWindowViewModel model)
+        => model.Documents.Count == view.visualizationFixtureDocumentCount + 1
+            && model.SelectedDocument?.Id != view.visualizationFixtureDocumentId
+            && model.SelectedDocument?.Title == "Time pivot example"
+            && model.QueryText.Contains("| render timepivot", StringComparison.Ordinal)
+            && model.Documents.Single(document => document.Id == view.visualizationFixtureDocumentId).Text == view.visualizationFixtureQuery;
+
     private static bool ShouldOverlayCopilot(double width)
     {
         return OperatingSystem.IsBrowser() || width < CompactLayoutBreakpoint;
+    }
+
+    private static RenderTargetBitmap RenderChartBitmap(Control chartSurface)
+    {
+        PixelSize pixelSize = new(
+            Math.Max(1, (int)Math.Ceiling(chartSurface.Bounds.Width)),
+            Math.Max(1, (int)Math.Ceiling(chartSurface.Bounds.Height)));
+        RenderTargetBitmap bitmap = new(pixelSize, new Vector(96, 96));
+        bitmap.Render(chartSurface);
+        return bitmap;
     }
 
     private Control? FindPerformanceTarget(string target)
@@ -872,14 +1194,22 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             "copilot-prompt" => copilotPrompt,
             "copilot-send" => this.FindControl<Button>("CopilotSendButton"),
             "dashboard" => dashboardButton,
+            "dashboard-name" => this.GetVisualDescendants()
+                .OfType<TextBox>()
+                .FirstOrDefault(item => AutomationProperties.GetName(item) == "Dashboard name"),
             "dashboard-time-range" => this.FindControl<ComboBox>("DashboardTimeRangeSelector"),
             "editor" => queryEditor,
+            "explorer-collapse" => this.FindControl<Button>("ExplorerCollapseButton"),
             "fix-query" => this.FindControl<Button>("FixQueryWithCopilotButton"),
             "graph" => graphButton,
             "clear-result-filters" => this.FindControl<Button>("ClearResultFiltersButton"),
             "next-result-page" => this.FindControl<Button>("NextResultPageButton"),
             "previous-result-page" => this.FindControl<Button>("PreviousResultPageButton"),
+            "query-tabs" => documentTabs,
+            "query-tabs-toggle" => documentTabsToggleButton,
+            "query-toolbar-toggle" => queryToolbarToggleButton,
             "result-search" => this.FindControl<TextBox>("ResultSearchBox"),
+            "run-options" => this.FindControl<SplitButton>("RunOptionsButton"),
             "sort-first-result-column" => this.GetVisualDescendants()
                 .OfType<Button>()
                 .FirstOrDefault(button => button.DataContext is KustoResultColumnViewModel { ColumnIndex: 0 }
@@ -993,11 +1323,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             returningFromWorkspace = !viewModel.IsQueryWorkbenchView;
         }
 
-        if (navigationSplitView is not null)
-        {
-            navigationSplitView.IsPaneOpen = returningFromWorkspace || !navigationSplitView.IsPaneOpen;
-            Classes.Set("explorerOpen", navigationSplitView.IsPaneOpen);
-        }
+        SetExplorerPaneOpen(returningFromWorkspace || navigationSplitView?.IsPaneOpen != true);
 
         viewModel?.ShowQueryWorkbenchCommand.Execute(null);
 
@@ -1006,6 +1332,22 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         automationButton?.Classes.Remove("selected");
         sessionsButton?.Classes.Remove("selected");
         graphButton?.Classes.Remove("selected");
+    }
+
+    private void OnExplorerCollapseClick(object? sender, RoutedEventArgs eventArguments)
+    {
+        SetExplorerPaneOpen(false);
+        connectionsButton?.Focus();
+    }
+
+    private void SetExplorerPaneOpen(bool isOpen)
+    {
+        explorerPaneOpenPreference = isOpen;
+        if (navigationSplitView is not null)
+        {
+            navigationSplitView.IsPaneOpen = isOpen;
+            Classes.Set("explorerOpen", isOpen);
+        }
     }
 
     private void OnDashboardsClick(object? sender, RoutedEventArgs eventArguments)
@@ -1323,6 +1665,11 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private void OnImportDashboardClick(object? sender, RoutedEventArgs eventArguments)
     {
         _ = ImportDashboardAsync();
+    }
+
+    private void OnImportLocalDataClick(object? sender, RoutedEventArgs eventArguments)
+    {
+        _ = ImportLocalDataAsync();
     }
 
     private void OnExportDashboardClick(object? sender, RoutedEventArgs eventArguments)
@@ -1933,24 +2280,6 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         }
     }
 
-    private async void OnOpenRecordingClick(object? sender, RoutedEventArgs eventArguments)
-    {
-        _ = sender;
-        _ = eventArguments;
-        if (DataContext is MainWindowViewModel viewModel)
-        {
-            await viewModel.Recording.OpenRecordingCommand.ExecuteAsync(null);
-            Dispatcher.UIThread.Post(() => this
-                .GetVisualDescendants()
-                .OfType<TextBox>()
-                .FirstOrDefault(control => string.Equals(
-                    control.Name,
-                    "RecordingNameTextBox",
-                    StringComparison.Ordinal))?
-                .Focus());
-        }
-    }
-
     private void OnCloseRecordingClick(object? sender, RoutedEventArgs eventArguments)
     {
         _ = sender;
@@ -2100,16 +2429,13 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             return;
         }
 
-        if (DataContext is not MainWindowViewModel viewModel
-            || string.IsNullOrWhiteSpace(viewModel.Recording.DatabaseDirectoryPath))
-        {
-            return;
-        }
-
         try
         {
-            Directory.CreateDirectory(viewModel.Recording.DatabaseDirectoryPath);
-            _ = Process.Start(new ProcessStartInfo(viewModel.Recording.DatabaseDirectoryPath)
+            string localDataPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "OpenKustoExplorer");
+            Directory.CreateDirectory(localDataPath);
+            _ = Process.Start(new ProcessStartInfo(localDataPath)
             {
                 UseShellExecute = true,
             });
@@ -2154,6 +2480,15 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         }
     }
 
+    private void OnResultCellGotFocus(object? sender, FocusChangedEventArgs eventArguments)
+    {
+        if (sender is Control { DataContext: KustoResultCellViewModel cell }
+            && DataContext is MainWindowViewModel viewModel)
+        {
+            viewModel.SetResultContext(cell);
+        }
+    }
+
     private void OnResultCellPointerPressed(object? sender, PointerPressedEventArgs eventArguments)
     {
         if (sender is Control { DataContext: KustoResultCellViewModel cell } control
@@ -2187,6 +2522,11 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
         KustoResultCellViewModel? cell = (eventArguments.Source as Control)?.DataContext
             as KustoResultCellViewModel;
+        if (cell is null && sender is KustoResultGrid grid)
+        {
+            cell = grid.CurrentCell;
+        }
+
         if (cell is null
             && sender is ListBox { SelectedItem: KustoResultRowViewModel selectedRow }
             && selectedRow.Cells.Count > 0)
@@ -2271,7 +2611,15 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
     private void OnResultsListKeyDown(object? sender, KeyEventArgs eventArguments)
     {
-        _ = sender;
+        if (eventArguments.Key == Key.Enter
+            && eventArguments.KeyModifiers == KeyModifiers.None
+            && sender is KustoResultGrid { CurrentCell: { } cell }
+            && DataContext is MainWindowViewModel resultViewModel)
+        {
+            resultViewModel.OpenResultValue(cell);
+            eventArguments.Handled = true;
+            return;
+        }
 
         if (eventArguments.Key == Key.C
             && eventArguments.KeyModifiers == KeyModifiers.Control
@@ -2306,7 +2654,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     {
         if (editorController is not null)
         {
-            _ = editorController.CopySelectionWithFormattingAsync();
+            _ = editorController.CopyQueryWithFormattingAsync();
         }
     }
 
@@ -2615,6 +2963,16 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         _ = SaveChartAsync(automationVisualizationSurface);
     }
 
+    private void OnCopyChartClick(object? sender, RoutedEventArgs eventArguments)
+    {
+        _ = CopyChartAsync(visualizationSurface);
+    }
+
+    private void OnCopyAutomationChartClick(object? sender, RoutedEventArgs eventArguments)
+    {
+        _ = CopyChartAsync(automationVisualizationSurface);
+    }
+
     [SuppressMessage("Major Code Smell", "S2325", Justification = "Avalonia compiled XAML resolves this instance event handler.")]
     private void OnDocumentTabContainerPrepared(object? sender, ContainerPreparedEventArgs eventArguments)
     {
@@ -2805,38 +3163,9 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         }
     }
 
-    private void OnTabSearchSelectionChanged(object? sender, SelectionChangedEventArgs eventArguments)
+    private void OnTabSearchCompleted(object? sender, EventArgs eventArguments)
     {
-        if (sender is ListBox { SelectedItem: KustoTabSearchResultViewModel result }
-            && DataContext is MainWindowViewModel viewModel)
-        {
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (ReferenceEquals(DataContext, viewModel))
-                {
-                    viewModel.SelectTabSearchResultCommand.Execute(result);
-                    queryEditor?.Focus();
-                }
-            });
-        }
-    }
-
-    private void OnTabSearchKeyDown(object? sender, KeyEventArgs eventArguments)
-    {
-        if (DataContext is MainWindowViewModel viewModel && eventArguments.Key == Key.Escape)
-        {
-            viewModel.CloseTabSearchCommand.Execute(null);
-            queryEditor?.Focus();
-            eventArguments.Handled = true;
-        }
-        else if (DataContext is MainWindowViewModel searchViewModel
-            && eventArguments.Key == Key.Enter
-            && searchViewModel.TabSearchResults.FirstOrDefault() is { } firstResult)
-        {
-            searchViewModel.SelectTabSearchResultCommand.Execute(firstResult);
-            queryEditor?.Focus();
-            eventArguments.Handled = true;
-        }
+        queryEditor?.Focus();
     }
 
     private void OnLightThemeChecked(object? sender, RoutedEventArgs eventArguments)
@@ -2857,6 +3186,14 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs eventArguments)
     {
+        if (ModalDialog.HasOpenDialog(this))
+        {
+            eventArguments.Handled = TryCloseAutomationDeletion(eventArguments)
+                || TryCloseRecordingDialog(eventArguments)
+                || TryCloseSettings(eventArguments);
+            return;
+        }
+
         bool handled = TryHandleGlobalShortcut(eventArguments)
             || TryHandleDocumentShortcut(eventArguments)
             || TryHandlePanelShortcut(eventArguments)
@@ -2890,8 +3227,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             && eventArguments.Key == Key.F
             && eventArguments.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
         {
-            tabSearchBox?.Focus();
-            tabSearchBox?.SelectAll();
+            tabSearchView?.FocusSearch();
             handled = true;
         }
         else if (!handled
@@ -2942,6 +3278,19 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         return requestsRun || requestsCancellation;
     }
 
+    private bool TryCloseAutomationDeletion(KeyEventArgs eventArguments)
+    {
+        if (eventArguments.Key == Key.Escape
+            && eventArguments.KeyModifiers == KeyModifiers.None
+            && DataContext is MainWindowViewModel { IsDeleteAutomationOpen: true } viewModel)
+        {
+            viewModel.CloseDeleteAutomationCommand.Execute(null);
+            return true;
+        }
+
+        return false;
+    }
+
     private bool TryCloseRecordingDialog(KeyEventArgs eventArguments)
     {
         bool requestsClose = eventArguments.Key == Key.Escape
@@ -2949,13 +3298,6 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         if (!requestsClose || DataContext is not MainWindowViewModel viewModel)
         {
             return false;
-        }
-
-        if (viewModel.Recording.IsDatabaseRecoveryOpen)
-        {
-            viewModel.Recording.CancelDatabaseRecoveryCommand.Execute(null);
-            sessionsButton?.Focus();
-            return true;
         }
 
         if (viewModel.Recording.IsRecordingDialogOpen)
@@ -3156,11 +3498,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
     private void FocusConnectionsPanel(MainWindowViewModel viewModel)
     {
-        if (navigationSplitView is not null)
-        {
-            navigationSplitView.IsPaneOpen = true;
-            Classes.Set("explorerOpen", true);
-        }
+        SetExplorerPaneOpen(true);
 
         viewModel.ShowQueryWorkbenchCommand.Execute(null);
         connectionsButton?.Classes.Add("selected");
@@ -3255,15 +3593,19 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
     private List<Control> GetFocusRegions()
     {
-        List<Control> focusRegions = [.. new Control?[]
+        List<Control> focusRegions = [
+            .. new Control?[]
         {
             newQueryButton,
             connectionsButton,
             dashboardButton,
             automationButton,
             graphButton,
+            documentTabsToggleButton,
+            queryToolbarToggleButton,
             copilotExpandButton,
-        }.OfType<Control>()];
+        }.OfType<Control>(),
+        ];
 
         if (DataContext is MainWindowViewModel { IsGraphView: true })
         {
@@ -3299,7 +3641,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             settingsButton,
         }.OfType<Control>());
 
-        return focusRegions;
+        return [.. focusRegions.Where(control => control.IsEffectivelyVisible && control.IsEnabled)];
     }
 
     private void InitializeInteractiveControls()
@@ -3317,10 +3659,13 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         dashboardButton = FindRequiredControl<Button>("DashboardButton");
         dashboardCanvas = FindRequiredControl<ItemsControl>("DashboardCanvas");
         documentTabs = FindRequiredControl<TabStrip>("DocumentTabs");
+        documentTabsToggleButton = FindRequiredControl<ToggleButton>("DocumentTabsToggleButton");
+        queryToolbarToggleButton = FindRequiredControl<ToggleButton>("QueryToolbarToggleButton");
         graphButton = FindRequiredControl<Button>("GraphButton");
         graphCypherEditor = FindRequiredControl<TextBox>("GraphCypherEditor");
         graphSearch = FindRequiredControl<TextBox>("GraphSearch");
         graphViewport = FindRequiredControl<Grid>("GraphViewport");
+        explorerResizeHandle = FindRequiredControl<Border>("ExplorerResizeHandle");
         headerBrand = FindRequiredControl<StackPanel>("HeaderBrand");
         headerDivider = FindRequiredControl<Border>("HeaderDivider");
         highContrastNotice = FindRequiredControl<Border>("HighContrastNotice");
@@ -3384,8 +3729,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         settingsTextZoomValue = FindRequiredControl<TextBlock>("SettingsTextZoomValue");
         signedInUsersList = FindRequiredControl<ItemsControl>("SignedInUsersList");
         systemThemeOption = FindRequiredControl<RadioButton>("SystemThemeOption");
-        tabSearchBox = FindRequiredControl<TextBox>("TabSearchBox");
-        tabSearchContainer = FindRequiredControl<Border>("TabSearchContainer");
+        tabSearchView = FindRequiredControl<KustoTabSearchView>("TabSearch");
         textZoomSlider = FindRequiredControl<Slider>("TextZoomSlider");
         textZoomValue = FindRequiredControl<TextBlock>("TextZoomValue");
         updateButton = FindRequiredControl<Button>("UpdateButton");
@@ -3718,6 +4062,57 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         }
     }
 
+    private async Task ImportLocalDataAsync()
+    {
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        try
+        {
+            FilePickerFileType fileType = new("Tabular data")
+            {
+                Patterns = ["*.csv", "*.tsv", "*.json", "*.jsonl", "*.xlsx", "*.xls", "*.xlsb", "*.parquet", "*.txt"],
+            };
+            IReadOnlyList<IStorageFile> files = await GetRequiredTopLevel().StorageProvider.OpenFilePickerAsync(
+                new FilePickerOpenOptions
+                {
+                    Title = "Import data into Localhost",
+                    AllowMultiple = true,
+                    FileTypeFilter = [fileType],
+                });
+            foreach (IStorageFile file in files)
+            {
+                if (!TryGetLocalDataFormat(file.Name, out KustoLocalDataFormat format))
+                {
+                    viewModel.ReportActionStatus($"Unsupported data format: {file.Name}");
+                    continue;
+                }
+
+                await using Stream stream = await file.OpenReadAsync();
+                await viewModel.ImportLocalDataAsync(
+                    stream,
+                    file.Name,
+                    format,
+                    automationCancellationSource.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // File-picker cancellation and application shutdown are expected.
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or InvalidDataException
+            or InvalidOperationException
+            or ArgumentException
+            or JsonException)
+        {
+            viewModel.ReportActionStatus($"Localhost import failed: {exception.Message}");
+        }
+    }
+
     private async Task SaveChartAsync(Control? chartSurface)
     {
         if (chartSurface is not null && DataContext is MainWindowViewModel viewModel)
@@ -3741,11 +4136,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
 
                 if (file is not null)
                 {
-                    PixelSize pixelSize = new(
-                        Math.Max(1, (int)Math.Ceiling(chartSurface.Bounds.Width)),
-                        Math.Max(1, (int)Math.Ceiling(chartSurface.Bounds.Height)));
-                    using RenderTargetBitmap bitmap = new(pixelSize, new Vector(96, 96));
-                    bitmap.Render(chartSurface);
+                    using RenderTargetBitmap bitmap = RenderChartBitmap(chartSurface);
                     await using Stream stream = await file.OpenWriteAsync();
                     stream.SetLength(0);
                     bitmap.Save(stream, PngBitmapEncoderOptions.Default);
@@ -3755,6 +4146,28 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 viewModel.ReportActionStatus($"Chart save failed: {exception.Message}");
+            }
+        }
+    }
+
+    private async Task CopyChartAsync(Control? chartSurface)
+    {
+        if (chartSurface is not null && DataContext is MainWindowViewModel viewModel)
+        {
+            try
+            {
+                // Render before the first await so browser clipboard writes retain the user gesture.
+                DataTransfer transfer = new();
+                transfer.Add(CreateChartClipboardItem(chartSurface));
+                IClipboard clipboard = GetRequiredTopLevel().Clipboard
+                    ?? throw new InvalidOperationException("The system clipboard is unavailable.");
+                await clipboard.SetDataAsync(transfer);
+                await clipboard.FlushAsync();
+                viewModel.ReportActionStatus("Copied chart image");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                viewModel.ReportActionStatus($"Chart copy failed: {exception.Message}");
             }
         }
     }
@@ -4173,20 +4586,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
     private void UpdateResponsiveLayout(double width)
     {
         UpdateHeaderLayout(width);
-
-        if (navigationSplitView is not null)
-        {
-            bool useNarrowLayout = width < CompactLayoutBreakpoint;
-            if (isNarrowLayout != useNarrowLayout)
-            {
-                isNarrowLayout = useNarrowLayout;
-                navigationSplitView.DisplayMode = useNarrowLayout
-                    ? SplitViewDisplayMode.Overlay
-                    : SplitViewDisplayMode.Inline;
-                navigationSplitView.IsPaneOpen = !useNarrowLayout;
-                Classes.Set("explorerOpen", navigationSplitView.IsPaneOpen);
-            }
-        }
+        UpdateExplorerLayout(width);
 
         if (copilotPanel is not null)
         {
@@ -4204,6 +4604,101 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
         UpdatePertinentValuesLayout(width);
     }
 
+    private void UpdateExplorerLayout(double width)
+    {
+        if (navigationSplitView is null)
+        {
+            return;
+        }
+
+        bool useNarrowLayout = width < CompactLayoutBreakpoint;
+        if (isNarrowLayout != useNarrowLayout)
+        {
+            isNarrowLayout = useNarrowLayout;
+            navigationSplitView.DisplayMode = useNarrowLayout
+                ? SplitViewDisplayMode.Overlay
+                : SplitViewDisplayMode.Inline;
+            navigationSplitView.IsPaneOpen = explorerPaneOpenPreference ?? !useNarrowLayout;
+            Classes.Set("explorerOpen", navigationSplitView.IsPaneOpen);
+        }
+
+        navigationSplitView.OpenPaneLength = useNarrowLayout
+            ? Math.Min(explorerPaneWidth, Math.Max(0, width - ActivityRailWidth))
+            : explorerPaneWidth;
+        if (explorerResizeHandle is not null)
+        {
+            explorerResizeHandle.IsVisible = !useNarrowLayout;
+        }
+    }
+
+    private void OnExplorerResizePointerPressed(
+        object? sender,
+        PointerPressedEventArgs eventArguments)
+    {
+        if (isNarrowLayout
+            || navigationSplitView is null
+            || sender is not Control control
+            || eventArguments.GetCurrentPoint(control).Properties.PointerUpdateKind
+                != PointerUpdateKind.LeftButtonPressed)
+        {
+            return;
+        }
+
+        explorerResizePointer = eventArguments.Pointer;
+        explorerResizeStartPointerX = eventArguments.GetPosition(this).X;
+        explorerResizeStartWidth = navigationSplitView.OpenPaneLength;
+        eventArguments.Pointer.Capture(control);
+        eventArguments.Handled = true;
+    }
+
+    private void OnExplorerResizePointerMoved(object? sender, PointerEventArgs eventArguments)
+    {
+        if (eventArguments.Pointer != explorerResizePointer || navigationSplitView is null)
+        {
+            return;
+        }
+
+        double requestedWidth = explorerResizeStartWidth
+            + eventArguments.GetPosition(this).X
+            - explorerResizeStartPointerX;
+        double dockedCopilotWidth = copilotPanel?.IsVisible == true
+            && Grid.GetColumn(copilotPanel) == 2
+                ? CopilotPanelWidth
+                : 0;
+        double availableWidth = Math.Max(
+            ExplorerMinimumWidth,
+            Bounds.Width - ActivityRailWidth - MinimumQueryWorkspaceWidth - dockedCopilotWidth);
+        explorerPaneWidth = Math.Clamp(
+            requestedWidth,
+            ExplorerMinimumWidth,
+            Math.Min(ExplorerMaximumWidth, availableWidth));
+        navigationSplitView.OpenPaneLength = explorerPaneWidth;
+        eventArguments.Handled = true;
+    }
+
+    private void OnExplorerResizePointerReleased(object? sender, PointerReleasedEventArgs eventArguments)
+    {
+        if (eventArguments.Pointer == explorerResizePointer)
+        {
+            EndExplorerResize();
+            eventArguments.Handled = true;
+        }
+    }
+
+    private void OnExplorerResizePointerCaptureLost(
+        object? sender,
+        PointerCaptureLostEventArgs eventArguments)
+    {
+        EndExplorerResize();
+    }
+
+    private void EndExplorerResize()
+    {
+        IPointer? pointer = explorerResizePointer;
+        explorerResizePointer = null;
+        pointer?.Capture(null);
+    }
+
     private void UpdateHeaderLayout(double width)
     {
         bool useMobileLayout = width < MobileLayoutBreakpoint;
@@ -4217,10 +4712,7 @@ public sealed partial class WorkbenchView : UserControl, IDisposable
             headerDivider.IsVisible = !useMobileLayout;
         }
 
-        if (tabSearchContainer is not null)
-        {
-            tabSearchContainer.Width = useMobileLayout ? 220 : 320;
-        }
+        tabSearchView?.SetViewportWidth(width, useMobileLayout);
     }
 
     private void UpdatePertinentValuesLayout(double width)

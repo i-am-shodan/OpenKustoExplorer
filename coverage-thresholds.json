@@ -1,0 +1,19 @@
+{
+  "MinimumLineRate": 75,
+  "MinimumBranchRate": 50,
+  "Projects": {
+    "OpenKustoExplorer.Agents": { "Line": 90, "Branch": 75 },
+    "OpenKustoExplorer.Application": { "Line": 88, "Branch": 61 },
+    "OpenKustoExplorer.Avalonia": { "Line": 35, "Branch": 18 },
+    "OpenKustoExplorer.Desktop": { "Line": 28, "Branch": 29 },
+    "OpenKustoExplorer.Domain": { "Line": 100, "Branch": 80 },
+    "OpenKustoExplorer.Graph": { "Line": 67, "Branch": 35 },
+    "OpenKustoExplorer.Infrastructure": { "Line": 82, "Branch": 56 },
+    "OpenKustoExplorer.Kusto": { "Line": 91, "Branch": 66 },
+    "OpenKustoExplorer.Local": { "Line": 83, "Branch": 61 },
+    "OpenKustoExplorer.Portable": { "Line": 84, "Branch": 63 },
+    "OpenKustoExplorer.Presentation": { "Line": 83, "Branch": 60 },
+    "OpenKustoExplorer.Web": { "Line": 79, "Branch": 55 },
+    "OpenKustoExplorer.Web.Hosting": { "Line": 78, "Branch": 70 }
+  }
+}

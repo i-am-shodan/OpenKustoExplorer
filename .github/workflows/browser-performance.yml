@@ -1,0 +1,65 @@
+name: Browser Performance
+
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-performance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sustained:
+    name: Sustained latency and memory
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.405
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.0
+          cache: npm
+          cache-dependency-path: tests/OpenKustoExplorer.BrowserSmoke/package-lock.json
+
+      - name: Restore WebAssembly workload
+        run: dotnet workload restore src/OpenKustoExplorer.Browser/OpenKustoExplorer.Browser.csproj
+
+      - name: Build Release Web host
+        run: dotnet build src/OpenKustoExplorer.Web/OpenKustoExplorer.Web.csproj --configuration Release -warnaserror
+
+      - name: Install workload dependencies
+        working-directory: tests/OpenKustoExplorer.BrowserSmoke
+        run: npm ci
+
+      - name: Install Chromium
+        working-directory: tests/OpenKustoExplorer.BrowserSmoke
+        run: npx playwright install chromium
+
+      - name: Enforce sustained performance budgets
+        shell: pwsh
+        env:
+          OPEN_KUSTO_EXPLORER_MAX_JS_HEAP_GROWTH_MB: 32
+          OPEN_KUSTO_EXPLORER_MAX_BACKING_STORE_GROWTH_MB: 64
+        run: ./tests/OpenKustoExplorer.BrowserSmoke/run-power-user.ps1 -NoBuild -Cycles 8 -WarmupCycles 2 -RecordEvery 5 -EnforceBudgets -BudgetMultiplier 4 -Trace -OutputPath artifacts/performance/nightly.json
+
+      - name: Retain workload reports and trace
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-performance
+          path: artifacts/performance
+          if-no-files-found: error
+          retention-days: 14

@@ -109,8 +109,8 @@ public static class KustoRecordedValueCanonicalizer
             CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
             out DateTimeOffset parsed)
-            ? parsed.ToString("O", CultureInfo.InvariantCulture)
-            : value.DisplayText;
+                ? parsed.ToString("O", CultureInfo.InvariantCulture)
+                : value.DisplayText;
     }
 
     private static string NormalizeTimeSpan(KustoResultValue value)

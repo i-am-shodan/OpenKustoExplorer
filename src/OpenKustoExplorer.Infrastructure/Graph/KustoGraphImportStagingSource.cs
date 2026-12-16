@@ -812,8 +812,8 @@ internal sealed class KustoGraphImportStagingSource : IKustoGraphImportStagingSo
                 relationshipType,
                 DefaultRelationshipType,
                 StringComparison.Ordinal)
-                ? []
-                : [relationshipType];
+                    ? []
+                    : [relationshipType];
 
             yield return new GraphRelationshipObservation(
                 CreateObservationId(string.Concat("edge:", occurrenceId)),

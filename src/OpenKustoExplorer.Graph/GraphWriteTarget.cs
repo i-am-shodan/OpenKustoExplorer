@@ -18,6 +18,17 @@ public readonly struct GraphWriteTarget : IEquatable<GraphWriteTarget>
         ExpectedGenerationId = expectedGenerationId;
     }
 
+    /// <summary>Initializes a new instance of the <see cref="GraphWriteTarget"/> struct pinned to append-only observation content.</summary>
+    /// <param name="graphId">The target named graph.</param>
+    /// <param name="expectedGenerationId">The generation expected to remain current.</param>
+    /// <param name="expectedIngestionCount">The exact committed ingestion count reviewed before an additive apply.</param>
+    public GraphWriteTarget(Guid graphId, Guid expectedGenerationId, long expectedIngestionCount)
+        : this(graphId, expectedGenerationId)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(expectedIngestionCount);
+        ExpectedIngestionCount = expectedIngestionCount;
+    }
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GraphWriteTarget"/> struct.
     /// </summary>
@@ -36,6 +47,11 @@ public readonly struct GraphWriteTarget : IEquatable<GraphWriteTarget>
     /// Gets the generation expected to remain current.
     /// </summary>
     public Guid ExpectedGenerationId { get; }
+
+    /// <summary>
+    /// Gets the optional expected append-only observation revision; null preserves generation-only manual operations.
+    /// </summary>
+    public long? ExpectedIngestionCount { get; }
 
     /// <summary>
     /// Gets the immutable snapshot represented by this target.
@@ -61,12 +77,14 @@ public readonly struct GraphWriteTarget : IEquatable<GraphWriteTarget>
     /// <inheritdoc />
     public bool Equals(GraphWriteTarget other)
     {
-        return GraphId == other.GraphId && ExpectedGenerationId == other.ExpectedGenerationId;
+        return GraphId == other.GraphId
+            && ExpectedGenerationId == other.ExpectedGenerationId
+            && ExpectedIngestionCount == other.ExpectedIngestionCount;
     }
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is GraphWriteTarget other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(GraphId, ExpectedGenerationId);
+    public override int GetHashCode() => HashCode.Combine(GraphId, ExpectedGenerationId, ExpectedIngestionCount);
 }

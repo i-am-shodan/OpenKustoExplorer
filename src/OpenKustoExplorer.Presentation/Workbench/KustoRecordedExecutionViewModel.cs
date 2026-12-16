@@ -99,7 +99,7 @@ public sealed class KustoRecordedExecutionViewModel : ObservableObject
         .ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
     /// <summary>Gets the cluster and database target.</summary>
-    public string TargetText => $"{Execution.ClusterUri.Host} / {Execution.DatabaseName}";
+    public string TargetText => $"{Execution.Target.ClusterName} / {Execution.DatabaseName}";
 
     /// <summary>Gets the execution status text.</summary>
     public string StatusText => Execution.Status.ToString();

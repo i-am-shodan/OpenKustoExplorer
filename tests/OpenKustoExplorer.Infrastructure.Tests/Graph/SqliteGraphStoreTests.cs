@@ -541,11 +541,11 @@ public sealed class SqliteGraphStoreTests
     }
 
     /// <summary>
-    /// Verifies a snapshot overview can project every entity above the bounded active-view limit.
+    /// Verifies snapshot overview requests obey the same interactive limits as active views.
     /// </summary>
-    /// <returns>A task that completes when the complete snapshot is projected.</returns>
+    /// <returns>A task that completes when a bounded snapshot is projected.</returns>
     [Fact]
-    public async Task SnapshotViewportReturnsAllRequestedEntities()
+    public async Task SnapshotViewportEnforcesInteractiveBounds()
     {
         string directoryPath = CreateTemporaryDirectory();
         string filePath = Path.Combine(directoryPath, "graph.db");
@@ -565,11 +565,58 @@ public sealed class SqliteGraphStoreTests
             GraphViewport viewport = await store.GetViewportAsync(
                 state.Snapshot,
                 null,
-                entities.Length,
+                500,
                 1);
 
-            Assert.Equal(entities.Length, viewport.Entities.Count);
-            Assert.False(viewport.IsTruncated);
+            Assert.Equal(500, viewport.Entities.Count);
+            Assert.True(viewport.IsTruncated);
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.GetViewportAsync(state.Snapshot, null, 501, 1));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.GetViewportAsync(state.Snapshot, null, 1, 2_001));
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(directoryPath);
+        }
+    }
+
+    /// <summary>
+    /// Verifies SQLite neighborhood work does not execute on the caller's synchronization context.
+    /// </summary>
+    /// <returns>A task that completes after the worker read is observed.</returns>
+    [Fact]
+    public async Task NeighborhoodReadDoesNotRunOnCallerSynchronizationContext()
+    {
+        string directoryPath = CreateTemporaryDirectory();
+        try
+        {
+            using SqliteGraphStore store = new(Path.Combine(directoryPath, "graph.db"));
+            await store.ImportAsync(
+                CreateConnectedBatch(
+                    "background",
+                    "hash-background",
+                    "{\"event\":1}",
+                    new DateTimeOffset(2026, 7, 24, 12, 0, 0, TimeSpan.Zero)),
+                GraphImportMode.Add);
+            GraphStateSummary state = await store.GetStateAsync();
+            ContextObservedCenters centers = new(new GraphEntityKey(GraphEntityKind.User, "User", "alice@example.com"));
+            SynchronizationContext marker = new();
+            SynchronizationContext? previous = SynchronizationContext.Current;
+            Task<GraphViewport> read;
+            SynchronizationContext.SetSynchronizationContext(marker);
+            try
+            {
+                read = store.GetNeighborhoodAsync(state.Snapshot, centers, 1, 10, 10);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+
+            GraphViewport viewport = await read;
+
+            Assert.False(viewport.IsEmpty);
+            Assert.True(centers.WasEnumerated);
+            Assert.NotSame(marker, centers.ObservedContext);
         }
         finally
         {
@@ -1276,5 +1323,23 @@ public sealed class SqliteGraphStoreTests
     {
         SqliteConnection.ClearAllPools();
         Directory.Delete(directoryPath, true);
+    }
+
+    private sealed class ContextObservedCenters(GraphEntityKey entity) : IReadOnlyCollection<GraphEntityKey>
+    {
+        public int Count => 1;
+
+        internal bool WasEnumerated { get; private set; }
+
+        internal SynchronizationContext? ObservedContext { get; private set; }
+
+        public IEnumerator<GraphEntityKey> GetEnumerator()
+        {
+            WasEnumerated = true;
+            ObservedContext = SynchronizationContext.Current;
+            yield return entity;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

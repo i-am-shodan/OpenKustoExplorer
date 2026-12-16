@@ -221,7 +221,11 @@ public sealed class KustoDashboardWidgetViewModel : ObservableObject, IDisposabl
     /// </summary>
     public string ErrorMessage
     {
-        get => errorMessage;
+        get
+        {
+            return errorMessage;
+        }
+
         private set
         {
             if (SetProperty(ref errorMessage, value))
@@ -246,7 +250,11 @@ public sealed class KustoDashboardWidgetViewModel : ObservableObject, IDisposabl
     /// </summary>
     public DateTimeOffset? LastRefreshedAtUtc
     {
-        get => lastRefreshedAtUtc;
+        get
+        {
+            return lastRefreshedAtUtc;
+        }
+
         private set
         {
             if (SetProperty(ref lastRefreshedAtUtc, value))
@@ -277,7 +285,11 @@ public sealed class KustoDashboardWidgetViewModel : ObservableObject, IDisposabl
     /// </summary>
     public IReadOnlyList<KustoResultColumnViewModel> ResultColumns
     {
-        get => resultColumns;
+        get
+        {
+            return resultColumns;
+        }
+
         private set
         {
             if (SetProperty(ref resultColumns, value))
@@ -313,7 +325,11 @@ public sealed class KustoDashboardWidgetViewModel : ObservableObject, IDisposabl
     /// </summary>
     public KustoVisualizationViewModel? Visualization
     {
-        get => visualization;
+        get
+        {
+            return visualization;
+        }
+
         private set
         {
             if (SetProperty(ref visualization, value))

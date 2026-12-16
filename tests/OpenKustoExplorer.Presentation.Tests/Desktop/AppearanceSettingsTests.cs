@@ -1,13 +1,61 @@
+using System.Xml.Linq;
+using Avalonia.Media;
 using OpenKustoExplorer.Application.Assistance;
 using OpenKustoExplorer.Desktop.Appearance;
 
 namespace OpenKustoExplorer.Presentation.Tests.Desktop;
 
 /// <summary>
-/// Verifies persisted desktop application settings.
+/// Verifies desktop appearance and persisted application settings.
 /// </summary>
 public sealed class AppearanceSettingsTests
 {
+    /// <summary>
+    /// Verifies muted text retains normal-text contrast on workbench surfaces in both themes.
+    /// </summary>
+    /// <param name="themeName">The theme palette to inspect.</param>
+    [Theory]
+    [InlineData("Light")]
+    [InlineData("Dark")]
+    public void TertiaryTextMeetsNormalTextContrast(string themeName)
+    {
+        string repositoryRoot = Path.GetFullPath(
+            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        XDocument colors = XDocument.Load(Path.Combine(
+            repositoryRoot,
+            "src",
+            "OpenKustoExplorer.Avalonia",
+            "Themes",
+            "Colors.Signal.axaml"));
+        XNamespace xamlNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
+        XElement theme = Assert.Single(
+            colors.Descendants(),
+            element => (string?)element.Attribute(xamlNamespace + "Key") == themeName);
+        Dictionary<string, Color> brushes = theme.Elements().ToDictionary(
+            brush => (string)brush.Attribute(xamlNamespace + "Key")!,
+            brush => Color.Parse((string)brush.Attribute("Color")!));
+        double foregroundLuminance = GetRelativeLuminance(brushes["TextTertiaryBrush"]);
+        string[] backgrounds =
+        [
+            "CanvasBrush",
+            "SurfaceBrush",
+            "RaisedSurfaceBrush",
+            "SubtleSurfaceBrush",
+            "ChromeSurfaceBrush",
+            "ToolbarSurfaceBrush",
+            "TabBarSurfaceBrush",
+        ];
+
+        foreach (string background in backgrounds)
+        {
+            double backgroundLuminance = GetRelativeLuminance(brushes[background]);
+            double contrast = (Math.Max(foregroundLuminance, backgroundLuminance) + 0.05)
+                / (Math.Min(foregroundLuminance, backgroundLuminance) + 0.05);
+
+            Assert.True(contrast >= 4.5, $"{themeName} muted text on {background}: {contrast:F2}:1.");
+        }
+    }
+
     /// <summary>
     /// Verifies delayed KQL hover help is enabled by default and its preference survives reload.
     /// </summary>
@@ -219,5 +267,20 @@ public sealed class AppearanceSettingsTests
                 Directory.Delete(directoryPath, recursive: true);
             }
         }
+    }
+
+    private static double GetRelativeLuminance(Color color)
+    {
+        return (0.2126 * LinearizeChannel(color.R))
+            + (0.7152 * LinearizeChannel(color.G))
+            + (0.0722 * LinearizeChannel(color.B));
+    }
+
+    private static double LinearizeChannel(byte channel)
+    {
+        double normalized = channel / 255d;
+        return normalized <= 0.04045
+            ? normalized / 12.92
+            : Math.Pow((normalized + 0.055) / 1.055, 2.4);
     }
 }

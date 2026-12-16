@@ -72,6 +72,7 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
             request.QueryText,
             isManagementCommand ? "Command" : "Query",
             MaximumResultRowCount,
+            request.Parameters,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -106,7 +107,8 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
             plan.ExportQueryText,
             accessToken,
             clientRequestId,
-            MaximumGraphResultRowCount);
+            MaximumGraphResultRowCount,
+            request.Parameters);
         Stopwatch stopwatch = Stopwatch.StartNew();
         using HttpResponseMessage response = await httpClient.SendAsync(
             requestMessage,
@@ -115,8 +117,7 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
 
         if (!response.IsSuccessStatusCode)
         {
-            string responseContent = await response.Content
-                .ReadAsStringAsync(cancellationToken)
+            string responseContent = await ReadBoundedResponseAsync(response.Content, cancellationToken)
                 .ConfigureAwait(false);
             string errorMessage = KustoRestResponseParser.ParseError(
                 responseContent,
@@ -156,6 +157,7 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
             ".show databases",
             "Catalog",
             MaximumResultRowCount,
+            [],
             cancellationToken).ConfigureAwait(false);
 
         return CreateDatabaseInfos(result.Tables);
@@ -181,6 +183,7 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
             command,
             "Schema",
             MaximumResultRowCount,
+            [],
             cancellationToken).ConfigureAwait(false);
         string schemaJson = FindSchemaJson(result.Tables);
         KustoQueryResult functionResult = await ExecuteRestAsync(
@@ -190,6 +193,7 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
             ".show functions",
             "Functions",
             MaximumResultRowCount,
+            [],
             cancellationToken).ConfigureAwait(false);
         ReadOnlyCollection<KustoFunctionSchema> functions = KustoFunctionResultParser.Parse(
             functionResult.Tables);
@@ -219,12 +223,13 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
         string commandText,
         string accessToken,
         string clientRequestId,
-        int maximumRowCount)
+        int maximumRowCount,
+        IReadOnlyList<KustoQueryParameter> parameters)
     {
         Uri requestUri = new(clusterUri, requestPath);
         HttpRequestMessage requestMessage = new(HttpMethod.Post, requestUri)
         {
-            Content = CreateRestContent(databaseName, commandText, maximumRowCount),
+            Content = CreateRestContent(databaseName, commandText, maximumRowCount, parameters),
         };
         requestMessage.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         requestMessage.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
@@ -235,10 +240,38 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
         return requestMessage;
     }
 
+    private static string CreateClientRequestProperties(int maximumRowCount, IReadOnlyList<KustoQueryParameter> parameters)
+    {
+        using MemoryStream stream = new();
+        using (Utf8JsonWriter writer = new(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartObject("Options");
+            writer.WriteNumber("truncationmaxrecords", maximumRowCount);
+            writer.WriteBoolean("request_readonly", true);
+            writer.WriteEndObject();
+            if (parameters.Count > 0)
+            {
+                writer.WriteStartObject("Parameters");
+                foreach (KustoQueryParameter parameter in parameters)
+                {
+                    writer.WriteString(parameter.Name, parameter.Value);
+                }
+
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
     private static ByteArrayContent CreateRestContent(
         string databaseName,
         string commandText,
-        int maximumRowCount)
+        int maximumRowCount,
+        IReadOnlyList<KustoQueryParameter> parameters)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumRowCount);
         using MemoryStream contentStream = new();
@@ -252,14 +285,7 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
             }
 
             writer.WriteString("csl", commandText);
-            writer.WritePropertyName("properties");
-            writer.WriteStartObject();
-            writer.WritePropertyName("Options");
-            writer.WriteStartObject();
-            writer.WriteNumber("truncationmaxrecords", maximumRowCount);
-            writer.WriteBoolean("request_readonly", true);
-            writer.WriteEndObject();
-            writer.WriteEndObject();
+            writer.WriteString("properties", CreateClientRequestProperties(maximumRowCount, parameters));
             writer.WriteEndObject();
         }
 
@@ -387,6 +413,7 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
         string commandText,
         string requestCategory,
         int maximumRowCount,
+        IReadOnlyList<KustoQueryParameter> parameters,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -399,7 +426,8 @@ public sealed class KustoExecutionService : IKustoCatalogService, IKustoGraphQue
             commandText,
             accessToken,
             clientRequestId,
-            maximumRowCount);
+            maximumRowCount,
+            parameters);
         Stopwatch stopwatch = Stopwatch.StartNew();
         using HttpResponseMessage response = await httpClient.SendAsync(
             requestMessage,

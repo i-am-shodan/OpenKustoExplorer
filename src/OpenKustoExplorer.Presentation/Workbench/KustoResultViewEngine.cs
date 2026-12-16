@@ -270,11 +270,11 @@ internal static class KustoResultViewEngine
     private sealed class ParsedSortKeyComparer<T> : IComparer<ParsedSortKey<T>>
         where T : struct, IComparable<T>
     {
-        public int Compare(ParsedSortKey<T> left, ParsedSortKey<T> right)
+        public int Compare(ParsedSortKey<T> x, ParsedSortKey<T> y)
         {
-            return left.Value.HasValue && right.Value.HasValue
-                ? left.Value.Value.CompareTo(right.Value.Value)
-                : StringComparer.OrdinalIgnoreCase.Compare(left.Text, right.Text);
+            return x.Value.HasValue && y.Value.HasValue
+                ? x.Value.Value.CompareTo(y.Value.Value)
+                : StringComparer.OrdinalIgnoreCase.Compare(x.Text, y.Text);
         }
     }
 }

@@ -19,6 +19,7 @@ public sealed class ApplicationDependencyTests
             .ToArray();
 
         Assert.DoesNotContain("OpenKustoExplorer.Infrastructure", referencedAssemblyNames);
+        Assert.DoesNotContain("OpenKustoExplorer.Local", referencedAssemblyNames);
         Assert.DoesNotContain("OpenKustoExplorer.Presentation", referencedAssemblyNames);
         Assert.DoesNotContain("OpenKustoExplorer", referencedAssemblyNames);
     }

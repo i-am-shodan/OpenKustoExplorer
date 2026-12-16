@@ -6,7 +6,7 @@ using OpenKustoExplorer.Application.Sessions;
 using OpenKustoExplorer.Graph;
 using OpenKustoExplorer.Infrastructure.Assistance;
 using OpenKustoExplorer.Infrastructure.Graph;
-using OpenKustoExplorer.Infrastructure.Sessions;
+using OpenKustoExplorer.Infrastructure.Tests.Sessions;
 using OpenKustoExplorer.Portable.Sessions;
 
 namespace OpenKustoExplorer.Infrastructure.Tests.Assistance;
@@ -31,8 +31,7 @@ public sealed class ConfigurableKustoCopilotServiceTests
         try
         {
             using SqliteGraphStore graphStore = new(Path.Combine(directoryPath, "graph.db"));
-            using SqliteKustoRecordedSessionStore sessionStore = new(
-                Path.Combine(directoryPath, "sessions.db"));
+            using KustoRecordedSessionMetadataStore sessionStore = await RecordedSessionTestStore.CreateAsync();
             KustoRecordedChainSearcher chainSearcher = new(sessionStore);
             RecordingChatClient chatClient = new();
             using OpenAIKustoService service = new(
@@ -132,8 +131,7 @@ public sealed class ConfigurableKustoCopilotServiceTests
         try
         {
             using SqliteGraphStore graphStore = new(Path.Combine(directoryPath, "graph.db"));
-            using SqliteKustoRecordedSessionStore sessionStore = new(
-                Path.Combine(directoryPath, "sessions.db"));
+            using KustoRecordedSessionMetadataStore sessionStore = await RecordedSessionTestStore.CreateAsync();
             MutableProviderConfiguration configuration = new()
             {
                 OpenAIApiKeyEnvironmentVariable = missingKeyVariable,

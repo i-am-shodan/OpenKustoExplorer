@@ -126,7 +126,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public KustoDashboardViewModel? SelectedDashboard
     {
-        get => selectedDashboard;
+        get
+        {
+            return selectedDashboard;
+        }
+
         set
         {
             if (SetProperty(ref selectedDashboard, value))
@@ -205,7 +209,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public KustoDashboardTimeRangeOptionViewModel SelectedTimeRangeOption
     {
-        get => selectedTimeRangeOption;
+        get
+        {
+            return selectedTimeRangeOption;
+        }
+
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -223,7 +231,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public bool IsCustomTimeRangeOpen
     {
-        get => isCustomTimeRangeOpen;
+        get
+        {
+            return isCustomTimeRangeOpen;
+        }
+
         private set
         {
             if (SetProperty(ref isCustomTimeRangeOpen, value))
@@ -238,7 +250,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public DateTime? CustomTimeRangeStartDate
     {
-        get => customTimeRangeStartDate;
+        get
+        {
+            return customTimeRangeStartDate;
+        }
+
         set
         {
             if (SetProperty(ref customTimeRangeStartDate, value))
@@ -253,7 +269,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public TimeSpan? CustomTimeRangeStartTime
     {
-        get => customTimeRangeStartTime;
+        get
+        {
+            return customTimeRangeStartTime;
+        }
+
         set
         {
             if (SetProperty(ref customTimeRangeStartTime, value))
@@ -268,7 +288,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public DateTime? CustomTimeRangeEndDate
     {
-        get => customTimeRangeEndDate;
+        get
+        {
+            return customTimeRangeEndDate;
+        }
+
         set
         {
             if (SetProperty(ref customTimeRangeEndDate, value))
@@ -283,7 +307,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public TimeSpan? CustomTimeRangeEndTime
     {
-        get => customTimeRangeEndTime;
+        get
+        {
+            return customTimeRangeEndTime;
+        }
+
         set
         {
             if (SetProperty(ref customTimeRangeEndTime, value))
@@ -298,7 +326,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public string CustomTimeRangeErrorText
     {
-        get => customTimeRangeErrorText;
+        get
+        {
+            return customTimeRangeErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref customTimeRangeErrorText, value))
@@ -405,7 +437,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public bool IsDashboardEditorOpen
     {
-        get => isDashboardEditorOpen;
+        get
+        {
+            return isDashboardEditorOpen;
+        }
+
         private set
         {
             if (SetProperty(ref isDashboardEditorOpen, value))
@@ -429,7 +465,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public string DashboardEditorTitle
     {
-        get => dashboardEditorTitle;
+        get
+        {
+            return dashboardEditorTitle;
+        }
+
         set
         {
             if (SetProperty(ref dashboardEditorTitle, value ?? string.Empty))
@@ -463,7 +503,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public string DashboardEditorErrorText
     {
-        get => dashboardEditorErrorText;
+        get
+        {
+            return dashboardEditorErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref dashboardEditorErrorText, value))
@@ -483,7 +527,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public bool IsWidgetEditorOpen
     {
-        get => isWidgetEditorOpen;
+        get
+        {
+            return isWidgetEditorOpen;
+        }
+
         private set
         {
             if (SetProperty(ref isWidgetEditorOpen, value))
@@ -517,7 +565,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public string WidgetEditorTitle
     {
-        get => widgetEditorTitle;
+        get
+        {
+            return widgetEditorTitle;
+        }
+
         set
         {
             if (SetProperty(ref widgetEditorTitle, value ?? string.Empty))
@@ -532,7 +584,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public string WidgetEditorClusterAddress
     {
-        get => widgetEditorClusterAddress;
+        get
+        {
+            return widgetEditorClusterAddress;
+        }
+
         set
         {
             if (SetProperty(ref widgetEditorClusterAddress, value ?? string.Empty))
@@ -547,7 +603,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public string WidgetEditorDatabaseName
     {
-        get => widgetEditorDatabaseName;
+        get
+        {
+            return widgetEditorDatabaseName;
+        }
+
         set
         {
             if (SetProperty(ref widgetEditorDatabaseName, value ?? string.Empty))
@@ -562,7 +622,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public string WidgetEditorQueryText
     {
-        get => widgetEditorQueryText;
+        get
+        {
+            return widgetEditorQueryText;
+        }
+
         set
         {
             if (SetProperty(ref widgetEditorQueryText, value ?? string.Empty))
@@ -577,7 +641,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public KustoDashboardRefreshOptionViewModel SelectedRefreshOption
     {
-        get => selectedRefreshOption;
+        get
+        {
+            return selectedRefreshOption;
+        }
+
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -590,7 +658,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public KustoDashboardWidgetDisplayMode WidgetEditorDisplayMode
     {
-        get => widgetEditorDisplayMode;
+        get
+        {
+            return widgetEditorDisplayMode;
+        }
+
         set
         {
             if (SetProperty(ref widgetEditorDisplayMode, value))
@@ -607,7 +679,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public bool WidgetEditorUsesTable
     {
-        get => WidgetEditorDisplayMode == KustoDashboardWidgetDisplayMode.Table;
+        get
+        {
+            return WidgetEditorDisplayMode == KustoDashboardWidgetDisplayMode.Table;
+        }
+
         set
         {
             if (value)
@@ -622,7 +698,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public bool WidgetEditorUsesVisualization
     {
-        get => WidgetEditorDisplayMode == KustoDashboardWidgetDisplayMode.Visualization;
+        get
+        {
+            return WidgetEditorDisplayMode == KustoDashboardWidgetDisplayMode.Visualization;
+        }
+
         set
         {
             if (value)
@@ -637,7 +717,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public KustoDashboardVisualizationOptionViewModel SelectedVisualizationOption
     {
-        get => selectedVisualizationOption;
+        get
+        {
+            return selectedVisualizationOption;
+        }
+
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -677,7 +761,11 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
     /// </summary>
     public string WidgetEditorErrorText
     {
-        get => widgetEditorErrorText;
+        get
+        {
+            return widgetEditorErrorText;
+        }
+
         private set
         {
             if (SetProperty(ref widgetEditorErrorText, value))
@@ -722,6 +810,46 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
         OnPropertyChanged(nameof(ShowEmptyState));
         Save();
         return dashboard;
+    }
+
+    /// <summary>
+    /// Publishes an explicitly reviewed new dashboard through the same owner as manual edits.
+    /// </summary>
+    /// <param name="definition">The exact reviewed proposal with its stable commit identifier.</param>
+    /// <param name="cancellationToken">Cancels waiting for persistence.</param>
+    /// <returns>A task that completes only after the catalogue is durable.</returns>
+    public async Task PublishReviewedDashboardAsync(KustoDashboard definition, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        await saveGate.WaitAsync(cancellationToken);
+        KustoDashboardViewModel? created = null;
+        try
+        {
+            if (Dashboards.Any(dashboard => dashboard.Id == definition.Id))
+            {
+                return;
+            }
+
+            created = CreateDashboardViewModel(definition);
+            Dashboards.Add(created);
+            await dashboardStore.SaveAsync(new KustoDashboardCatalog(Dashboards.Select(dashboard => dashboard.CreateDefinition())), cancellationToken);
+            SelectedDashboard = created;
+            OnPropertyChanged(nameof(ShowEmptyState));
+            SaveErrorChanged?.Invoke(null);
+        }
+        catch
+        {
+            if (created is not null && Dashboards.Remove(created))
+            {
+                created.Dispose();
+            }
+
+            throw;
+        }
+        finally
+        {
+            saveGate.Release();
+        }
     }
 
     /// <summary>
@@ -1227,8 +1355,8 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
                     widgetBeingEdited.RowSpan);
             KustoVisualizationKind visualizationKind = WidgetEditorDisplayMode
                 == KustoDashboardWidgetDisplayMode.Table
-                ? KustoVisualizationKind.Table
-                : SelectedVisualizationOption.Kind;
+                    ? KustoVisualizationKind.Table
+                    : SelectedVisualizationOption.Kind;
             KustoDashboardWidget definition = new(
                 widgetBeingEdited?.Id ?? Guid.NewGuid(),
                 WidgetEditorTitle,
@@ -1349,9 +1477,9 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
         KustoDashboardTimeRange? timeRange = SelectedDashboard?.TimeRange;
         KustoDashboardTimeRangeOptionViewModel option = timeRange?.Kind
             == KustoDashboardTimeRangeKind.Relative
-            ? TimeRangeOptions.FirstOrDefault(item => item.Duration == timeRange.RelativeDuration)
-                ?? TimeRangeOptions[^1]
-            : TimeRangeOptions[^1];
+                ? TimeRangeOptions.FirstOrDefault(item => item.Duration == timeRange.RelativeDuration)
+                    ?? TimeRangeOptions[^1]
+                : TimeRangeOptions[^1];
         isSynchronizingTimeRangeOption = true;
         SelectedTimeRangeOption = option;
         isSynchronizingTimeRangeOption = false;
@@ -1405,16 +1533,17 @@ public sealed class KustoDashboardWorkspaceViewModel : ObservableObject, IDispos
 
     private void Save()
     {
-        KustoDashboardCatalog catalog = new(
-            Dashboards.Select(item => item.CreateDefinition()));
-        _ = ObservePersistenceTaskAsync(SaveAsync(catalog));
+        _ = ObservePersistenceTaskAsync(SaveAsync());
     }
 
-    private async Task SaveAsync(KustoDashboardCatalog catalog)
+    private async Task SaveAsync()
     {
         await saveGate.WaitAsync();
         try
         {
+            // Snapshot under the gate so a save queued during publication never captures a proposal that is rolled back.
+            KustoDashboardCatalog catalog = new(
+                Dashboards.Select(item => item.CreateDefinition()));
             await dashboardStore.SaveAsync(catalog);
             SaveErrorChanged?.Invoke(null);
         }

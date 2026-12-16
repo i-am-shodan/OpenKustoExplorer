@@ -26,6 +26,16 @@ public static class KustoGatewayRoutes
     public const int MaximumResponseByteCount = 67_108_864;
 
     /// <summary>
+    /// Gets the largest accepted Localhost import body in bytes.
+    /// </summary>
+    public const int MaximumLocalImportByteCount = 67_108_864;
+
+    /// <summary>
+    /// Gets the largest accepted recorded-investigation operation in bytes.
+    /// </summary>
+    public const int MaximumRecordingRequestByteCount = 67_108_864;
+
+    /// <summary>
     /// Gets the maximum number of prior Copilot turns accepted from browser-local history.
     /// </summary>
     public const int MaximumCopilotHistoryTurnCount = 10;
@@ -61,6 +71,56 @@ public static class KustoGatewayRoutes
     public const string Graph = "api/v1/kusto/graph";
 
     /// <summary>
+    /// Gets the owner-scoped Localhost/ADX federation endpoint.
+    /// </summary>
+    public const string FederatedQuery = "api/v1/kusto/federated-query";
+
+    /// <summary>
+    /// Gets the authenticated user's Localhost database catalog endpoint.
+    /// </summary>
+    public const string LocalCatalog = "api/v1/localhost/catalog";
+
+    /// <summary>
+    /// Gets the Localhost database creation endpoint.
+    /// </summary>
+    public const string LocalDatabase = "api/v1/localhost/database";
+
+    /// <summary>
+    /// Gets the direct Localhost stream import endpoint.
+    /// </summary>
+    public const string LocalImport = "api/v1/localhost/import";
+
+    /// <summary>
+    /// Gets the Localhost KQL query endpoint.
+    /// </summary>
+    public const string LocalQuery = "api/v1/localhost/query";
+
+    /// <summary>
+    /// Gets the owner-scoped recorded-investigation catalog endpoint.
+    /// </summary>
+    public const string RecordingCatalog = "api/v1/localhost/recordings/catalog";
+
+    /// <summary>
+    /// Gets the owner-scoped recorded-investigation interests endpoint.
+    /// </summary>
+    public const string RecordingInterests = "api/v1/localhost/recordings/interests";
+
+    /// <summary>
+    /// Gets the owner-scoped recorded-investigation mutation endpoint.
+    /// </summary>
+    public const string RecordingMutations = "api/v1/localhost/recordings/mutations";
+
+    /// <summary>
+    /// Gets the owner-scoped recorded-investigation aggregate endpoint.
+    /// </summary>
+    public const string RecordingSession = "api/v1/localhost/recordings/session";
+
+    /// <summary>
+    /// Gets the Localhost table deletion endpoint.
+    /// </summary>
+    public const string LocalTable = "api/v1/localhost/table";
+
+    /// <summary>
     /// Gets the operation cancellation route prefix.
     /// </summary>
     public const string Operations = "api/v1/kusto/operations";
@@ -69,6 +129,11 @@ public static class KustoGatewayRoutes
     /// Gets the query endpoint.
     /// </summary>
     public const string Query = "api/v1/kusto/query";
+
+    /// <summary>
+    /// Gets the bounded typed sharded-query endpoint.
+    /// </summary>
+    public const string ShardedQuery = "api/v1/kusto/sharded-query";
 
     /// <summary>
     /// Gets the database schema endpoint.

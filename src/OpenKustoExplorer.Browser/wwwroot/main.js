@@ -283,6 +283,7 @@ try {
         }
 
         globalThis.openKustoExplorerInvokePerformanceFixture = action => fixtureExports.Invoke(action);
+        globalThis.openKustoExplorerGetExplorerPaneWidth = () => fixtureExports.GetExplorerPaneWidth();
         globalThis.openKustoExplorerIsReleaseBuild = () => fixtureExports.IsReleaseBuild();
     }
 } catch (error) {

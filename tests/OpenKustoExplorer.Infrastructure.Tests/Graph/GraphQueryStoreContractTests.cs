@@ -88,6 +88,125 @@ public sealed class GraphQueryStoreContractTests
         Assert.True(results.Sqlite.Viewport.IsEmpty);
     }
 
+    /// <summary>
+    /// Verifies recursive and flat expression complexity is rejected before backend evaluation.
+    /// </summary>
+    /// <param name="shape">The expression structure that exceeds the parser budget.</param>
+    /// <returns>A task that completes after both backends return matching diagnostics.</returns>
+    [Theory]
+    [InlineData("parentheses")]
+    [InlineData("negations")]
+    [InlineData("functions")]
+    [InlineData("booleans")]
+    public async Task ExcessiveQueryComplexityHasParity(string shape)
+    {
+        const int ExpressionCount = 300;
+        string queryText = shape switch
+        {
+            "parentheses" => "MATCH (n) WHERE " + new string('(', ExpressionCount)
+                + "n.degree = 1" + new string(')', ExpressionCount) + " RETURN n",
+            "negations" => "MATCH (n) WHERE " + string.Concat(Enumerable.Repeat("NOT ", ExpressionCount))
+                + "n.degree = 1 RETURN n",
+            "functions" => "MATCH (n) RETURN " + string.Concat(Enumerable.Repeat("toLower(", ExpressionCount))
+                + "n.displayLabel" + new string(')', ExpressionCount),
+            "booleans" => "MATCH (n) WHERE "
+                + string.Join(" OR ", Enumerable.Repeat("n.degree = 1", ExpressionCount)) + " RETURN n",
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        QueryResults results = await ExecuteOnBothBackendsAsync(queryText);
+
+        AssertEquivalent(results.Sqlite, results.Json);
+        Assert.False(results.Sqlite.Succeeded);
+        Assert.Contains("expressions", Assert.Single(results.Sqlite.Diagnostics).Message, StringComparison.Ordinal);
+        Assert.Empty(results.Sqlite.Rows);
+    }
+
+    /// <summary>
+    /// Verifies quoted punctuation does not consume the recursive expression budget.
+    /// </summary>
+    /// <returns>A task that completes after both backends accept the literal.</returns>
+    [Fact]
+    public async Task QuotedParenthesesDoNotConsumeExpressionBudget()
+    {
+        string queryText = "MATCH (n) WHERE n.displayLabel = '" + new string('(', 512) + "' RETURN n";
+
+        QueryResults results = await ExecuteOnBothBackendsAsync(queryText);
+
+        AssertEquivalent(results.Sqlite, results.Json);
+        Assert.True(results.Sqlite.Succeeded);
+        Assert.Empty(results.Sqlite.Rows);
+    }
+
+    /// <summary>
+    /// Verifies snapshot viewport limits cannot be bypassed on either durable backend.
+    /// </summary>
+    /// <param name="maximumEntityCount">The requested entity bound.</param>
+    /// <param name="maximumRelationshipCount">The requested relationship bound.</param>
+    /// <returns>A task that completes after both backends reject the request.</returns>
+    [Theory]
+    [InlineData(501, 1)]
+    [InlineData(1, 2_001)]
+    public async Task SnapshotViewportBoundsHaveParity(int maximumEntityCount, int maximumRelationshipCount)
+    {
+        string directoryPath = Path.Combine(Path.GetTempPath(), $"OpenKustoExplorer-Graph-Bounds-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directoryPath);
+        try
+        {
+            using SqliteGraphStore sqliteStore = new(Path.Combine(directoryPath, "graph.db"));
+            using JsonGraphStore jsonStore = await JsonGraphStore.CreateAsync(new MemoryGraphSnapshotStore());
+            GraphStateSummary sqliteState = await sqliteStore.GetStateAsync();
+            GraphStateSummary jsonState = await jsonStore.GetStateAsync();
+
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => sqliteStore.GetViewportAsync(
+                sqliteState.Snapshot, null, maximumEntityCount, maximumRelationshipCount));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => jsonStore.GetViewportAsync(
+                jsonState.Snapshot, null, maximumEntityCount, maximumRelationshipCount));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            Directory.Delete(directoryPath, true);
+        }
+    }
+
+    /// <summary>Verifies reviewed additive writes reject same-generation observations committed afterward.</summary>
+    /// <returns>A task that completes after both stores reject stale content without another ingestion.</returns>
+    [Fact]
+    public async Task ReviewedContentPinRejectsInterveningAddOnBothStores()
+    {
+        string directoryPath = Path.Combine(Path.GetTempPath(), $"OpenKustoExplorer-Graph-Revision-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directoryPath);
+        try
+        {
+            using SqliteGraphStore sqlite = new(Path.Combine(directoryPath, "graph.db"));
+            using JsonGraphStore json = await JsonGraphStore.CreateAsync(new MemoryGraphSnapshotStore());
+            foreach (IGraphStore store in new IGraphStore[] { sqlite, json })
+            {
+                GraphStateSummary before = await store.GetStateAsync();
+                GraphWriteTarget reviewed = new(before.GraphId, before.GenerationId, before.IngestionCount);
+                await store.ImportAsync(CreateContractBatch(DateTimeOffset.UnixEpoch), GraphImportMode.Add);
+                GraphStateSummary intervening = await store.GetStateAsync();
+                Assert.Equal(before.GenerationId, intervening.GenerationId);
+
+                await Assert.ThrowsAsync<InvalidOperationException>(() => store.ImportAsync(
+                    reviewed,
+                    CreateContractBatch(DateTimeOffset.UnixEpoch.AddHours(1)),
+                    GraphImportMode.Add));
+
+                GraphStateSummary after = await store.GetStateAsync();
+                Assert.Equal(intervening.IngestionCount, after.IngestionCount);
+                Assert.Equal(intervening.EntityCount, after.EntityCount);
+                Assert.Equal(intervening.Snapshot, after.Snapshot);
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            Directory.Delete(directoryPath, true);
+        }
+    }
+
     private static async Task<QueryResults> ExecuteOnBothBackendsAsync(string queryText)
     {
         string directoryPath = Path.Combine(

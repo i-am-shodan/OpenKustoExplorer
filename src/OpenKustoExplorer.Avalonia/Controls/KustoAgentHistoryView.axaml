@@ -1,0 +1,41 @@
+<UserControl
+    x:Class="OpenKustoExplorer.Desktop.Controls.KustoAgentHistoryView"
+    x:CompileBindings="True"
+    x:DataType="presentation:KustoAgentHistoryViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:presentation="clr-namespace:OpenKustoExplorer.Presentation.Workbench;assembly=OpenKustoExplorer.Presentation"
+    xmlns:agents="clr-namespace:OpenKustoExplorer.Application.Agents;assembly=OpenKustoExplorer.Application"
+    Loaded="OnLoaded">
+  <StackPanel Spacing="6" IsVisible="{Binding IsAvailable}">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+      <TextBlock Text="Retained runs" FontWeight="SemiBold" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Classes="treeAction" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh retained runs"
+          AutomationProperties.Name="Refresh agent run history"><LucideIcon Kind="RefreshCw" Size="14" /></Button>
+    </Grid>
+    <ListBox MaxHeight="170" ItemsSource="{Binding Runs}" SelectedItem="{Binding Selected}"
+        AutomationProperties.Name="Retained agent runs" Background="Transparent" BorderThickness="0">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="agents:KustoAgentRunSummary">
+          <StackPanel Margin="0,3" Spacing="2">
+            <TextBlock Text="{Binding Goal}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Phase}" FontSize="11" Opacity="0.75" />
+          </StackPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <StackPanel Orientation="Horizontal" Spacing="6">
+      <Button Classes="command" Command="{Binding LoadCommand}" AutomationProperties.Name="Inspect retained agent run">
+        <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="Search" Size="14" /><TextBlock Text="Inspect" /></StackPanel>
+      </Button>
+      <Button Classes="primaryCommand" Command="{Binding ResumeCommand}" AutomationProperties.Name="Resume agent run with fresh sessions">
+        <StackPanel Orientation="Horizontal" Spacing="5"><LucideIcon Kind="Play" Size="14" /><TextBlock Text="Resume" /></StackPanel>
+      </Button>
+      <Button Classes="treeAction" Command="{Binding DeleteCommand}" ToolTip.Tip="Review deletion of retained evidence"
+          AutomationProperties.Name="Delete retained agent run"><LucideIcon Kind="X" Size="14" /></Button>
+    </StackPanel>
+    <TextBox MaxHeight="230" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Preview}"
+        AutomationProperties.Name="Retained agent scope and report" />
+    <TextBlock Foreground="{DynamicResource DangerBrush}" Text="{Binding ErrorText}" TextWrapping="Wrap" />
+  </StackPanel>
+</UserControl>

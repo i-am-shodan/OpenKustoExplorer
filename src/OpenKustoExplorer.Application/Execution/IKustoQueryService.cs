@@ -6,6 +6,12 @@ namespace OpenKustoExplorer.Application.Execution;
 public interface IKustoQueryService
 {
     /// <summary>
+    /// Allows one fresh browser sign-in attempt for an explicitly user-run query.
+    /// </summary>
+    /// <returns>An execution-local scope, or null when authentication is managed outside this service.</returns>
+    public IDisposable? BeginUserInitiatedQuery() => null;
+
+    /// <summary>
     /// Executes one query and materializes its tabular results.
     /// </summary>
     /// <param name="request">The immutable query request.</param>

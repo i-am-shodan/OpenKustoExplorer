@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Documents;
 
 namespace OpenKustoExplorer.Presentation.Workbench;
@@ -22,8 +23,7 @@ public sealed class KustoDocumentViewModel : ObservableObject
     ];
 
     private int caretPosition;
-    private Uri? clusterUri;
-    private string? databaseName;
+    private KustoDataSourceTarget? target;
     private string? groupName;
     private int formattingRevision;
     private KustoDocumentTabColor tabColor;
@@ -56,8 +56,7 @@ public sealed class KustoDocumentViewModel : ObservableObject
         title = document.Title;
         text = document.Text;
         caretPosition = document.CaretPosition;
-        clusterUri = document.ClusterUri;
-        databaseName = document.DatabaseName;
+        target = document.Target;
         tabColor = document.TabColor;
         groupName = document.GroupName;
         useAlternatingRows = document.UseAlternatingRows;
@@ -81,7 +80,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public string Title
     {
-        get => title;
+        get
+        {
+            return title;
+        }
+
         set
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(value);
@@ -97,7 +100,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public string? GroupName
     {
-        get => groupName;
+        get
+        {
+            return groupName;
+        }
+
         private set
         {
             if (SetProperty(ref groupName, value))
@@ -138,7 +145,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public KustoDocumentTabColor TabColor
     {
-        get => tabColor;
+        get
+        {
+            return tabColor;
+        }
+
         private set
         {
             if (SetProperty(ref tabColor, value))
@@ -174,7 +185,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public bool UseAlternatingRows
     {
-        get => useAlternatingRows;
+        get
+        {
+            return useAlternatingRows;
+        }
+
         set
         {
             if (SetProperty(ref useAlternatingRows, value))
@@ -203,7 +218,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public string Text
     {
-        get => text;
+        get
+        {
+            return text;
+        }
+
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -226,7 +245,11 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public int CaretPosition
     {
-        get => caretPosition;
+        get
+        {
+            return caretPosition;
+        }
+
         set
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
@@ -240,7 +263,7 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public Uri? ClusterUri
     {
-        get => clusterUri;
+        get => Target?.ClusterUri;
     }
 
     /// <summary>
@@ -248,15 +271,20 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     public string? DatabaseName
     {
-        get => databaseName;
+        get => Target?.DatabaseName;
     }
+
+    /// <summary>
+    /// Gets the explicit ADX or Localhost database target, or <see langword="null"/>.
+    /// </summary>
+    public KustoDataSourceTarget? Target => target;
 
     /// <summary>
     /// Gets the concise cluster/database target shown in the tab tooltip.
     /// </summary>
-    public string TargetDisplayText => ClusterUri is null
+    public string TargetDisplayText => Target is null
         ? "No database selected"
-        : $"{ClusterUri.Host} / {DatabaseName}";
+        : $"{Target.ClusterName} / {Target.DatabaseName}";
 
     /// <summary>
     /// Gets the command that closes this document tab.
@@ -288,10 +316,9 @@ public sealed class KustoDocumentViewModel : ObservableObject
     /// </summary>
     internal void ClearTarget()
     {
-        bool clusterChanged = clusterUri is not null;
-        bool databaseChanged = databaseName is not null;
-        clusterUri = null;
-        databaseName = null;
+        bool clusterChanged = target is not null;
+        bool databaseChanged = target is not null;
+        target = null;
         NotifyTargetChanged(clusterChanged, databaseChanged);
     }
 
@@ -307,8 +334,7 @@ public sealed class KustoDocumentViewModel : ObservableObject
             Title,
             Text,
             boundedCaretPosition,
-            ClusterUri,
-            DatabaseName,
+            Target,
             TabColor,
             GroupName,
             UseAlternatingRows,
@@ -325,10 +351,19 @@ public sealed class KustoDocumentViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(targetClusterUri);
         ArgumentException.ThrowIfNullOrWhiteSpace(targetDatabaseName);
 
-        bool clusterChanged = clusterUri != targetClusterUri;
-        bool databaseChanged = !string.Equals(databaseName, targetDatabaseName, StringComparison.Ordinal);
-        clusterUri = targetClusterUri;
-        databaseName = targetDatabaseName;
+        SetTarget(KustoDataSourceTarget.CreateAdx(targetClusterUri, targetDatabaseName));
+    }
+
+    /// <summary>
+    /// Associates the document with an explicit ADX or Localhost database target.
+    /// </summary>
+    /// <param name="newTarget">The validated database target.</param>
+    internal void SetTarget(KustoDataSourceTarget newTarget)
+    {
+        ArgumentNullException.ThrowIfNull(newTarget);
+        bool clusterChanged = target?.Kind != newTarget.Kind || target?.ClusterUri != newTarget.ClusterUri;
+        bool databaseChanged = !string.Equals(target?.DatabaseName, newTarget.DatabaseName, StringComparison.Ordinal);
+        target = newTarget;
         NotifyTargetChanged(clusterChanged, databaseChanged);
     }
 

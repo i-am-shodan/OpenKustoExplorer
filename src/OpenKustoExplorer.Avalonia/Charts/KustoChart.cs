@@ -1,10 +1,16 @@
 using System.Collections.ObjectModel;
 using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using OpenKustoExplorer.Application.Execution;
+using OpenKustoExplorer.Desktop.Controls;
 using OpenKustoExplorer.Presentation.Workbench;
 
 namespace OpenKustoExplorer.Desktop.Charts;
@@ -29,12 +35,34 @@ public sealed class KustoChart : Control
     private readonly List<ChartHit> hits = [];
     private Point? hoveredAnchor;
     private string? hoveredText;
+    private int inspectedPointIndex;
+    private int inspectedSeriesIndex;
+    private string inspectionText = "No chart data";
+    private bool keyboardInspection;
 
     static KustoChart()
     {
         AffectsRender<KustoChart>(VisualizationProperty);
         AffectsRender<KustoChart>(RevisionProperty);
     }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="KustoChart"/> class.
+    /// </summary>
+    public KustoChart()
+    {
+        Focusable = true;
+        Classes.Add("chart");
+        GotFocus += OnChartGotFocus;
+        LostFocus += OnChartLostFocus;
+        KeyDown += OnChartKeyDown;
+        AutomationProperties.SetAccessibilityView(this, AccessibilityView.Control);
+        MenuItem dataTableItem = new() { Header = "View data table" };
+        dataTableItem.Click += OnShowDataTableClick;
+        ContextMenu = new ContextMenu { ItemsSource = new[] { dataTableItem } };
+    }
+
+    private event EventHandler? InspectionChanged;
 
     /// <summary>
     /// Gets or sets the visualization to render.
@@ -68,6 +96,11 @@ public sealed class KustoChart : Control
             using (context.PushClip(plotBounds))
             {
                 DrawVisualization(context, plotBounds, visualization);
+                if (keyboardInspection)
+                {
+                    hoveredAnchor = hits.FirstOrDefault(hit => hit.Text == hoveredText)?.Anchor;
+                }
+
                 DrawHoverIndicator(context, plotBounds);
             }
         }
@@ -93,9 +126,102 @@ public sealed class KustoChart : Control
         return start + inset + (Math.Clamp(normalizedPosition, 0, 1) * availableLength);
     }
 
+    /// <summary>
+    /// Calculates a keyboard inspection destination among nonempty visible series.
+    /// </summary>
+    /// <param name="series">The visible nonempty series.</param>
+    /// <param name="seriesIndex">The current series.</param>
+    /// <param name="pointIndex">The current point.</param>
+    /// <param name="key">The navigation key.</param>
+    /// <returns>The destination, or <see langword="null"/> for an unsupported key or empty chart.</returns>
+    internal static (int Series, int Point)? GetInspectionTarget(
+        IReadOnlyList<KustoChartSeriesViewModel> series,
+        int seriesIndex,
+        int pointIndex,
+        Key key)
+    {
+        ArgumentNullException.ThrowIfNull(series);
+        if (series.Count == 0)
+        {
+            return null;
+        }
+
+        int targetSeries = Math.Clamp(seriesIndex, 0, series.Count - 1);
+        int targetPoint = pointIndex;
+        switch (key)
+        {
+            case Key.Left:
+                targetPoint--;
+                break;
+            case Key.Right:
+                targetPoint++;
+                break;
+            case Key.Up:
+                targetSeries = Math.Max(0, targetSeries - 1);
+                break;
+            case Key.Down:
+                targetSeries = Math.Min(series.Count - 1, targetSeries + 1);
+                break;
+            case Key.Home:
+                targetPoint = 0;
+                break;
+            case Key.End:
+                targetPoint = series[targetSeries].Points.Count - 1;
+                break;
+            default:
+                return null;
+        }
+
+        return series[targetSeries].Points.Count == 0
+            ? null
+            : (targetSeries, Math.Clamp(targetPoint, 0, series[targetSeries].Points.Count - 1));
+    }
+
+    /// <summary>
+    /// Creates an accessible tabular alternative for the currently visible chart series.
+    /// </summary>
+    /// <returns>One result row per plotted point with its series, coordinates, and anomaly state.</returns>
+    internal IReadOnlyList<KustoResultRowViewModel> CreateDataRows()
+    {
+        KustoResultColumn[] columns =
+        [
+            new("Series", "string"),
+            new("X", "string"),
+            new("Value", "string"),
+            new("Anomaly", "bool"),
+        ];
+        return GetInspectableSeries()
+            .SelectMany(series => series.Points.Select(point => new KustoResultRow(
+                [series.Name, point.XText, point.ValueText, point.IsAnomaly ? "true" : "false"])))
+            .Select((row, index) => new KustoResultRowViewModel(row, index, columns, [140, 180, 140, 80]))
+            .ToArray();
+    }
+
+    /// <inheritdoc />
+    protected override AutomationPeer OnCreateAutomationPeer()
+    {
+        return new ChartAutomationPeer(this);
+    }
+
+    /// <inheritdoc />
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == VisualizationProperty || change.Property == RevisionProperty)
+        {
+            SetInspection(0, 0, showToolTip: false);
+        }
+    }
+
     /// <inheritdoc />
     protected override void OnPointerExited(PointerEventArgs e)
     {
+        if (keyboardInspection)
+        {
+            base.OnPointerExited(e);
+            return;
+        }
+
         bool hoverChanged = hoveredAnchor is not null;
         hoveredAnchor = null;
         hoveredText = null;
@@ -111,6 +237,7 @@ public sealed class KustoChart : Control
     /// <inheritdoc />
     protected override void OnPointerMoved(PointerEventArgs e)
     {
+        keyboardInspection = false;
         Point position = e.GetPosition(this);
         ChartHit? hit = FindHit(position);
         Point? updatedAnchor = hit?.Anchor;
@@ -133,6 +260,7 @@ public sealed class KustoChart : Control
 
         hoveredAnchor = updatedAnchor;
         hoveredText = updatedText;
+        SetInspectionText(updatedText ?? "No chart point selected");
         if (hoverChanged)
         {
             InvalidateVisual();
@@ -444,7 +572,6 @@ public sealed class KustoChart : Control
                 DrawPie(context, plotBounds, visualization);
                 break;
             case KustoVisualizationKind.ScatterChart:
-            case KustoVisualizationKind.TimePivot:
                 DrawPoints(context, plotBounds, visualization);
                 break;
             case KustoVisualizationKind.TreeMap:
@@ -726,6 +853,208 @@ public sealed class KustoChart : Control
         }
 
         return brush;
+    }
+
+    private void OnChartGotFocus(object? sender, FocusChangedEventArgs eventArguments)
+    {
+        SetInspection(inspectedSeriesIndex, inspectedPointIndex, showToolTip: true);
+    }
+
+    private void OnChartLostFocus(object? sender, RoutedEventArgs eventArguments)
+    {
+        keyboardInspection = false;
+        hoveredAnchor = null;
+        ToolTip.SetIsOpen(this, false);
+        InvalidateVisual();
+    }
+
+    private void OnChartKeyDown(object? sender, KeyEventArgs eventArguments)
+    {
+        if (eventArguments.KeyModifiers == KeyModifiers.None
+            && GetInspectionTarget(
+                GetInspectableSeries(),
+                inspectedSeriesIndex,
+                inspectedPointIndex,
+                eventArguments.Key) is { } target)
+        {
+            SetInspection(target.Series, target.Point, showToolTip: true);
+            eventArguments.Handled = true;
+        }
+        else if (eventArguments.Key == Key.Escape && keyboardInspection)
+        {
+            keyboardInspection = false;
+            hoveredAnchor = null;
+            ToolTip.SetIsOpen(this, false);
+            InvalidateVisual();
+            eventArguments.Handled = true;
+        }
+        else if (eventArguments.Key == Key.Apps
+            || (eventArguments.Key == Key.F10 && eventArguments.KeyModifiers == KeyModifiers.Shift))
+        {
+            ContextMenu?.Open(this);
+            eventArguments.Handled = ContextMenu is not null;
+        }
+    }
+
+    private KustoChartSeriesViewModel[] GetInspectableSeries()
+    {
+        return Visualization?.VisibleSeries.Where(series => series.Points.Count > 0).ToArray() ?? [];
+    }
+
+    private void OnShowDataTableClick(object? sender, RoutedEventArgs eventArguments)
+    {
+        IReadOnlyList<KustoResultRowViewModel> rows = CreateDataRows();
+        KustoResultGrid table = new()
+        {
+            ItemsSource = rows,
+            SelectedIndex = rows.Count > 0 ? 0 : -1,
+            ItemTemplate = new FuncDataTemplate<KustoResultRowViewModel>((row, nameScope) =>
+            {
+                KustoResultRowPanel panel = new();
+                if (row is not null)
+                {
+                    foreach (KustoResultCellViewModel value in row.Cells)
+                    {
+                        KustoResultCell cell = new()
+                        {
+                            DataContext = value,
+                            MinWidth = value.DisplayWidth,
+                            MinHeight = 32,
+                            Padding = new Thickness(8, 6),
+                            Child = new TextBlock { Text = value.Text, TextWrapping = TextWrapping.Wrap },
+                        };
+                        cell.Classes.Add("resultCell");
+                        panel.Children.Add(cell);
+                    }
+                }
+
+                return panel;
+            }),
+        };
+        AutomationProperties.SetName(table, $"{Visualization?.Title} chart data");
+        AutomationProperties.SetControlTypeOverride(table, AutomationControlType.DataGrid);
+        KustoResultRowPanel header = new();
+        string[] headings = ["Series", "X", "Value", "Anomaly"];
+        double[] widths = [140, 180, 140, 80];
+        for (int index = 0; index < headings.Length; index++)
+        {
+            header.Children.Add(new Border
+            {
+                MinWidth = widths[index],
+                Padding = new Thickness(8, 6),
+                Child = new TextBlock { Text = headings[index], FontWeight = FontWeight.SemiBold },
+            });
+        }
+
+        AutomationProperties.SetName(header, "Chart data columns");
+        AutomationProperties.SetControlTypeOverride(header, AutomationControlType.Header);
+        Size available = TopLevel.GetTopLevel(this)?.Bounds.Size ?? new Size(800, 600);
+        Grid content = new()
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            MinWidth = 540,
+            Height = Math.Max(48, Math.Min(400, available.Height - 80)),
+        };
+        content.Children.Add(header);
+        Grid.SetRow(table, 1);
+        content.Children.Add(table);
+        Flyout flyout = new()
+        {
+            Content = new ScrollViewer
+            {
+                Width = Math.Max(48, Math.Min(720, available.Width - 32)),
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = content,
+            },
+        };
+        flyout.Opened += (flyoutSender, flyoutArguments) => table.Focus(NavigationMethod.Tab);
+        flyout.ShowAt(this);
+    }
+
+    private void SetInspection(int seriesIndex, int pointIndex, bool showToolTip)
+    {
+        KustoChartSeriesViewModel[] series = GetInspectableSeries();
+        keyboardInspection = showToolTip && series.Length > 0;
+        if (series.Length == 0)
+        {
+            hoveredAnchor = null;
+            hoveredText = null;
+            SetInspectionText("No visible chart data");
+            ToolTip.SetIsOpen(this, false);
+            return;
+        }
+
+        inspectedSeriesIndex = Math.Clamp(seriesIndex, 0, series.Length - 1);
+        KustoChartSeriesViewModel selectedSeries = series[inspectedSeriesIndex];
+        inspectedPointIndex = Math.Clamp(pointIndex, 0, selectedSeries.Points.Count - 1);
+        KustoChartPointViewModel point = selectedSeries.Points[inspectedPointIndex];
+        hoveredText = CreateToolTip(selectedSeries, point);
+        hoveredAnchor = keyboardInspection
+            ? hits.FirstOrDefault(hit => hit.Text == hoveredText)?.Anchor
+            : null;
+        string anomaly = point.IsAnomaly ? ", anomaly" : string.Empty;
+        SetInspectionText($"{selectedSeries.Name}, {point.XText}: {point.ValueText}, point {inspectedPointIndex + 1} of {selectedSeries.Points.Count}{anomaly}");
+        if (showToolTip)
+        {
+            ToolTip.SetTip(this, hoveredText);
+            ToolTip.SetPlacement(this, PlacementMode.Center);
+            ToolTip.SetIsOpen(this, true);
+        }
+
+        InvalidateVisual();
+    }
+
+    private void SetInspectionText(string value)
+    {
+        if (!string.Equals(inspectionText, value, StringComparison.Ordinal))
+        {
+            inspectionText = value;
+            InspectionChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private sealed class ChartAutomationPeer : ControlAutomationPeer, IValueProvider
+    {
+        private readonly KustoChart chart;
+
+        public ChartAutomationPeer(KustoChart chart)
+            : base(chart)
+        {
+            this.chart = chart;
+            chart.InspectionChanged += OnInspectionChanged;
+        }
+
+        bool IValueProvider.IsReadOnly => true;
+
+        string? IValueProvider.Value => chart.inspectionText;
+
+        void IValueProvider.SetValue(string? value)
+        {
+            throw new InvalidOperationException("Chart values are read-only.");
+        }
+
+        protected override AutomationControlType GetAutomationControlTypeCore()
+        {
+            return AutomationControlType.Custom;
+        }
+
+        protected override string GetNameCore()
+        {
+            return chart.Visualization?.Title is { Length: > 0 } title
+                ? title
+                : base.GetNameCore() ?? "Kusto chart";
+        }
+
+        protected override string GetHelpTextCore()
+        {
+            return "Use Left and Right to inspect points, Up and Down to change series, Home and End for endpoints, and the context menu for the data table.";
+        }
+
+        private void OnInspectionChanged(object? sender, EventArgs eventArguments)
+        {
+            RaisePropertyChangedEvent(ValuePatternIdentifiers.ValueProperty, null, chart.inspectionText);
+        }
     }
 
     private sealed class ChartHit

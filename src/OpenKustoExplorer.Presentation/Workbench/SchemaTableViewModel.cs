@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.Input;
 using OpenKustoExplorer.Domain.Schema;
 
 namespace OpenKustoExplorer.Presentation.Workbench;
@@ -13,11 +14,27 @@ public sealed class SchemaTableViewModel
     /// <param name="tableSchema">The immutable source table schema.</param>
     /// <exception cref="ArgumentNullException"><paramref name="tableSchema"/> is <see langword="null"/>.</exception>
     public SchemaTableViewModel(KustoTableSchema tableSchema)
+        : this(tableSchema, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SchemaTableViewModel"/> class with optional removal.
+    /// </summary>
+    /// <param name="tableSchema">The immutable source table schema.</param>
+    /// <param name="removeAction">The optional Localhost table removal action.</param>
+    internal SchemaTableViewModel(
+        KustoTableSchema tableSchema,
+        Action<SchemaTableViewModel>? removeAction)
     {
         ArgumentNullException.ThrowIfNull(tableSchema);
 
         Name = tableSchema.Name;
         Columns = Array.AsReadOnly(tableSchema.Columns.Select(column => new SchemaColumnViewModel(column)).ToArray());
+        CanRemove = removeAction is not null;
+        RemoveCommand = new RelayCommand(
+            () => removeAction?.Invoke(this),
+            () => CanRemove);
     }
 
     /// <summary>
@@ -29,4 +46,14 @@ public sealed class SchemaTableViewModel
     /// Gets the table columns shown in schema order.
     /// </summary>
     public IReadOnlyList<SchemaColumnViewModel> Columns { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether this Localhost table can be removed.
+    /// </summary>
+    public bool CanRemove { get; }
+
+    /// <summary>
+    /// Gets the command that opens removal confirmation for this table.
+    /// </summary>
+    public IRelayCommand RemoveCommand { get; }
 }

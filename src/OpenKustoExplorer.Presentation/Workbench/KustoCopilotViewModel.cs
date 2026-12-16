@@ -1,7 +1,10 @@
 using System.Collections.ObjectModel;
+using System.Text;
+using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using OpenKustoExplorer.Application.Assistance;
+using OpenKustoExplorer.Application.Execution;
 
 namespace OpenKustoExplorer.Presentation.Workbench;
 
@@ -200,7 +203,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public KustoCopilotModel SelectedModel
     {
-        get => selectedModel;
+        get
+        {
+            return selectedModel;
+        }
+
         set
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -218,7 +225,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool ShareResultData
     {
-        get => shareResultData;
+        get
+        {
+            return shareResultData;
+        }
+
         set
         {
             bool allowedValue = value && supportsResultDataSharing;
@@ -240,7 +251,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool ShareGraphData
     {
-        get => shareGraphData;
+        get
+        {
+            return shareGraphData;
+        }
+
         set
         {
             if (SetProperty(ref shareGraphData, value))
@@ -255,7 +270,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool ShareSchema
     {
-        get => shareSchema;
+        get
+        {
+            return shareSchema;
+        }
+
         set
         {
             if (SetProperty(ref shareSchema, value))
@@ -272,7 +291,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool ShareTabContent
     {
-        get => shareTabContent;
+        get
+        {
+            return shareTabContent;
+        }
+
         set
         {
             if (SetProperty(ref shareTabContent, value))
@@ -289,7 +312,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool EnableMicrosoftLearnMcp
     {
-        get => enableMicrosoftLearnMcp;
+        get
+        {
+            return enableMicrosoftLearnMcp;
+        }
+
         set
         {
             if (SetProperty(ref enableMicrosoftLearnMcp, value))
@@ -304,7 +331,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool EnableAzureMcp
     {
-        get => enableAzureMcp;
+        get
+        {
+            return enableAzureMcp;
+        }
+
         set
         {
             bool allowedValue = value && CanEnableAzureMcp;
@@ -325,7 +356,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public string Prompt
     {
-        get => prompt;
+        get
+        {
+            return prompt;
+        }
+
         set
         {
             if (SetProperty(ref prompt, value))
@@ -352,7 +387,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool IsBusy
     {
-        get => isBusy;
+        get
+        {
+            return isBusy;
+        }
+
         private set
         {
             if (SetProperty(ref isBusy, value))
@@ -371,7 +410,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool IsLoadingModels
     {
-        get => isLoadingModels;
+        get
+        {
+            return isLoadingModels;
+        }
+
         private set
         {
             if (SetProperty(ref isLoadingModels, value))
@@ -392,7 +435,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public bool IsSignedIn
     {
-        get => isSignedIn;
+        get
+        {
+            return isSignedIn;
+        }
+
         private set
         {
             if (SetProperty(ref isSignedIn, value))
@@ -412,7 +459,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public string ProposedQuery
     {
-        get => proposedQuery;
+        get
+        {
+            return proposedQuery;
+        }
+
         private set
         {
             if (SetProperty(ref proposedQuery, value))
@@ -458,7 +509,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
     /// </summary>
     public string ProposedCypher
     {
-        get => proposedCypher;
+        get
+        {
+            return proposedCypher;
+        }
+
         private set
         {
             if (SetProperty(ref proposedCypher, value))
@@ -582,6 +637,52 @@ public sealed class KustoCopilotViewModel : ObservableObject
         }
     }
 
+    /// <summary>Requests a schema-only chart proposal in an isolated conversation without enabling tools.</summary>
+    /// <param name="table">The exact already-loaded result table.</param>
+    /// <param name="cancellationToken">Cancels the proposal request.</param>
+    /// <returns>A reviewable reply that cannot execute a query.</returns>
+    internal async Task<KustoCopilotReply> SuggestVisualizationAsync(KustoResultTable table, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        if (!supportsResultDataSharing || !ShareSchema || !ShareResultData)
+        {
+            throw new InvalidOperationException("Enable Share schema and Share result data in Ask before requesting a chart suggestion. This request shares only column names, types and row count.");
+        }
+
+        using MemoryStream stream = new();
+        using (Utf8JsonWriter writer = new(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("rowCount", table.Rows.Count);
+            writer.WriteStartArray("columns");
+            foreach (KustoResultColumn column in table.Columns.Where(column => column.Name.Length <= 512 && column.TypeName.Length <= 128).Take(100))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("name", column.Name);
+                writer.WriteString("type", column.TypeName);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        KustoCopilotContext context = new(Guid.NewGuid(), "Chart suggestion", string.Empty, string.Empty, Encoding.UTF8.GetString(stream.ToArray()), string.Empty);
+        KustoCopilotOptions options = new(SelectedModel.Id, false, false, false, false);
+        try
+        {
+            return await service.SendAsync(
+                context,
+                "Recommend one supported visualization for these already-loaded result columns. Do not generate or run a query or call any tools. Return JSON with message, query:null, cypher:null and visualization:{kind,xColumn,yColumns,seriesColumns}. Use exact shared column names and explain if the schema is insufficient.",
+                options,
+                cancellationToken);
+        }
+        finally
+        {
+            await service.ResetConversationAsync(context.DocumentId, CancellationToken.None);
+        }
+    }
+
     private static string CreateAssistantMessage(KustoCopilotReply reply)
     {
         string message = reply.Message;
@@ -611,10 +712,11 @@ public sealed class KustoCopilotViewModel : ObservableObject
             """;
     }
 
-    private static KustoCopilotReply CreateValidationFailureReply()
+    private static KustoCopilotReply CreateValidationFailureReply(string validationErrors)
     {
         return new KustoCopilotReply(
-            "Copilot could not produce valid KQL after local validation. Try refining the request.",
+            "Copilot could not produce valid KQL after local validation. No query was run.\n\n"
+                + validationErrors + "\n\nCheck the selected target and shared schemas. Localhost/ADX queries require remote-only let expressions and a local final join/in expression.",
             null);
     }
 
@@ -781,7 +883,7 @@ public sealed class KustoCopilotViewModel : ObservableObject
 
             if (repairAttempt >= MaximumQueryRepairAttempts)
             {
-                return CreateValidationFailureReply();
+                return CreateValidationFailureReply(validationErrors);
             }
 
             repairStarted = true;
@@ -794,9 +896,7 @@ public sealed class KustoCopilotViewModel : ObservableObject
                 cancellationToken);
         }
 
-        return repairStarted && reply.ProposedQuery is null
-            ? CreateValidationFailureReply()
-            : reply;
+        return reply;
     }
 
     private async Task RunCypherProposalAsync(CancellationToken cancellationToken)

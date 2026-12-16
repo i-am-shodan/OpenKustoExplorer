@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Text;
+using OpenKustoExplorer.Application.Connections;
 using OpenKustoExplorer.Application.Language;
 
 namespace OpenKustoExplorer.Desktop.Editor;
@@ -20,6 +22,7 @@ internal static class KustoRichClipboardFormatter
     /// <param name="colorResolver">Resolves a classification kind to a CSS color.</param>
     /// <param name="foregroundColor">The default editor foreground CSS color.</param>
     /// <param name="backgroundColor">The editor surface CSS color.</param>
+    /// <param name="target">The optional query target used to create shareable execution links.</param>
     /// <returns>All supported clipboard representations.</returns>
     public static KustoRichClipboardContent Create(
         string documentText,
@@ -28,7 +31,8 @@ internal static class KustoRichClipboardFormatter
         IReadOnlyList<KustoClassification> classifications,
         Func<string, string?> colorResolver,
         string foregroundColor,
-        string backgroundColor)
+        string backgroundColor,
+        KustoDataSourceTarget? target = null)
     {
         ArgumentNullException.ThrowIfNull(documentText);
         ArgumentOutOfRangeException.ThrowIfNegative(selectionStart);
@@ -60,43 +64,118 @@ internal static class KustoRichClipboardFormatter
             }
 
             classifiedStart = Math.Max(classifiedStart, cursor);
-            AppendEncoded(highlightedText, documentText, cursor, classifiedStart - cursor);
+            AppendEncoded(highlightedText, documentText, cursor, classifiedStart - cursor, selectionStart);
             string? color = colorResolver(classification.Kind);
 
             if (string.IsNullOrWhiteSpace(color))
             {
-                AppendEncoded(highlightedText, documentText, classifiedStart, classifiedEnd - classifiedStart);
+                AppendEncoded(highlightedText, documentText, classifiedStart, classifiedEnd - classifiedStart, selectionStart);
             }
             else
             {
                 highlightedText.Append("<span style=\"color:")
                     .Append(WebUtility.HtmlEncode(color))
                     .Append("\">");
-                AppendEncoded(highlightedText, documentText, classifiedStart, classifiedEnd - classifiedStart);
+                AppendEncoded(highlightedText, documentText, classifiedStart, classifiedEnd - classifiedStart, selectionStart);
                 highlightedText.Append("</span>");
             }
 
             cursor = classifiedEnd;
         }
 
-        AppendEncoded(highlightedText, documentText, cursor, selectionEnd - cursor);
+        AppendEncoded(highlightedText, documentText, cursor, selectionEnd - cursor, selectionStart);
         string fragment = string.Create(
             CultureInfo.InvariantCulture,
-            $"<pre style=\"margin:0;padding:8px;background-color:{backgroundColor};color:{foregroundColor};font-family:'Cascadia Code','JetBrains Mono','Noto Sans Mono',monospace;font-size:10pt;white-space:pre-wrap\">{highlightedText}</pre>");
+            $"<pre style=\"margin:0;padding:8px;background-color:{backgroundColor};color:{foregroundColor};font-family:'Cascadia Code','JetBrains Mono','Noto Sans Mono',monospace;font-size:10pt;white-space:pre-wrap\"><code class=\"language-kusto\">{highlightedText}</code></pre>");
+        if (target is { Kind: KustoDataSourceKind.Adx, ClusterUri: { } clusterUri })
+        {
+            (plainText, fragment) = AddExecutionLinks(plainText, fragment, clusterUri, target.DatabaseName);
+        }
+
         (string html, string windowsHtml) = CreateHtmlDocuments(fragment);
         return new KustoRichClipboardContent(plainText, html, windowsHtml);
+    }
+
+    private static (string PlainText, string Fragment) AddExecutionLinks(string query, string fragment, Uri clusterUri, string databaseName)
+    {
+        UriBuilder target = new(clusterUri)
+        {
+            UserName = string.Empty,
+            Password = string.Empty,
+            Path = Uri.EscapeDataString(databaseName),
+            Query = string.Empty,
+            Fragment = string.Empty,
+        };
+        Uri connection = target.Uri;
+        string encodedQuery = EncodeQuery(query);
+        Uri desktop = new UriBuilder(connection) { Query = "query=" + encodedQuery + "&web=0" }.Uri;
+        Uri web = new UriBuilder(Uri.UriSchemeHttps, "dataexplorer.azure.com")
+        {
+            Path = "/clusters/" + Uri.EscapeDataString(clusterUri.Authority) + "/databases/" + Uri.EscapeDataString(databaseName),
+            Query = "query=" + encodedQuery,
+        }.Uri;
+        string header = "<div style=\"margin:0 0 8px 0;font-family:Segoe UI,sans-serif;font-size:10pt\">Execute: "
+            + CreateLink(web, "[Web]") + " " + CreateLink(desktop, "[Desktop]") + " "
+            + CreateLink(connection, connection.AbsoluteUri) + "</div>";
+        string plainText = string.Concat(
+            desktop.AbsoluteUri,
+            Environment.NewLine,
+            Environment.NewLine,
+            query,
+            Environment.NewLine,
+            Environment.NewLine,
+            "Execute: [Web] [Desktop] ",
+            connection.AbsoluteUri);
+        return (plainText, header + fragment);
+    }
+
+    private static string CreateLink(Uri uri, string label) => "<a href=\"" + WebUtility.HtmlEncode(uri.AbsoluteUri)
+        + "\">" + WebUtility.HtmlEncode(label) + "</a>";
+
+    private static string EncodeQuery(string query)
+    {
+        using MemoryStream stream = new();
+        using (GZipStream gzip = new(stream, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            gzip.Write(Encoding.UTF8.GetBytes(query));
+        }
+
+        return Uri.EscapeDataString(Convert.ToBase64String(stream.ToArray()));
     }
 
     private static void AppendEncoded(
         StringBuilder builder,
         string text,
         int start,
-        int length)
+        int length,
+        int selectionStart)
     {
-        if (length > 0)
+        int end = start + length;
+        int encodedStart = start;
+
+        for (int position = start; position < end; position++)
         {
-            builder.Append(WebUtility.HtmlEncode(text.Substring(start, length)));
+            string? replacement = text[position] switch
+            {
+                '\r' => "<br />",
+                '\n' when position > selectionStart && text[position - 1] == '\r' => string.Empty,
+                '\n' => "<br />",
+                ' ' when position == selectionStart || char.IsWhiteSpace(text[position - 1]) => "&#160;",
+                '\t' => "&#160;&#160;&#160;&#160;",
+                _ => null,
+            };
+
+            if (replacement is null)
+            {
+                continue;
+            }
+
+            builder.Append(WebUtility.HtmlEncode(text.Substring(encodedStart, position - encodedStart)));
+            builder.Append(replacement);
+            encodedStart = position + 1;
         }
+
+        builder.Append(WebUtility.HtmlEncode(text.Substring(encodedStart, end - encodedStart)));
     }
 
     private static string BuildHeader(

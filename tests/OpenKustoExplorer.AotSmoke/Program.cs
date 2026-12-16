@@ -1,13 +1,23 @@
+using System.ClientModel;
+using System.ClientModel.Primitives;
 using System.ComponentModel;
+using System.Net;
 using System.Text;
 using System.Text.Json;
+using Azure.Core;
 using GitHub.Copilot;
+using KustoLoco.Core.Console;
+using KustoLoco.Core.Evaluation;
+using KustoLoco.Core.Settings;
+using KustoLoco.FileFormats;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
+using OpenKustoExplorer.Agents;
 using OpenKustoExplorer.Application.Dashboards;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Graphs;
 using OpenKustoExplorer.Application.Language;
+using OpenKustoExplorer.Application.Local;
 using OpenKustoExplorer.Application.Sessions;
 using OpenKustoExplorer.Domain.Schema;
 using OpenKustoExplorer.Graph;
@@ -15,11 +25,14 @@ using OpenKustoExplorer.Graph.Query;
 using OpenKustoExplorer.Infrastructure.Assistance;
 using OpenKustoExplorer.Infrastructure.Dashboards;
 using OpenKustoExplorer.Infrastructure.Graph;
-using OpenKustoExplorer.Infrastructure.Sessions;
 using OpenKustoExplorer.Kusto.Language;
+using OpenKustoExplorer.Local;
 using OpenKustoExplorer.Portable.Graphs;
 using OpenKustoExplorer.Portable.Sessions;
 using SkiaSharp;
+using LocoQueryResult = KustoLoco.Core.KustoQueryResult;
+using LocoTableBuilder = KustoLoco.Core.TableBuilder;
+using LocoTableSource = KustoLoco.Core.IMaterializedTableSource;
 
 namespace OpenKustoExplorer.AotSmoke;
 
@@ -28,9 +41,30 @@ namespace OpenKustoExplorer.AotSmoke;
 /// </summary>
 internal static class Program
 {
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args is ["--agent-mcp-fixture", string receiptPath])
+        {
+            AgentMcpSmokeServer.RunAsync(receiptPath).GetAwaiter().GetResult();
+            return 0;
+        }
+
+        if (args is ["--azure-chat-smoke"])
+        {
+            RunAzureOpenAISmokeTest();
+            return 0;
+        }
+
+        if (args is ["--agent-workflow-smoke"])
+        {
+            AgentWorkflowSmoke.RunAsync().GetAwaiter().GetResult();
+            return 0;
+        }
+
+        RunAzureOpenAISmokeTest();
+        AgentWorkflowSmoke.RunAsync().GetAwaiter().GetResult();
         RunKustoLanguageSmokeTest();
+        RunLocalKustoSmokeTest();
         RunDashboardStoreSmokeTest();
         RunSqliteSmokeTest();
         RunGraphStoreSmokeTest();
@@ -43,6 +77,55 @@ internal static class Program
 
         int exitCode = 0;
         return exitCode;
+    }
+
+    private static void RunAzureOpenAISmokeTest()
+    {
+        using HttpClient http = new(new AzureChatSmokeHandler());
+        OpenAI.Chat.ChatClient typed = KustoAzureOpenAIClientFactory.Create(
+            new UriBuilder(Uri.UriSchemeHttps, "synthetic.openai.azure.example").Uri,
+            "synthetic-deployment",
+            new ApiKeyCredential("synthetic-smoke-only"),
+            new HttpClientPipelineTransport(http));
+        using IChatClient chat = typed.AsIChatClient();
+        ChatResponse response = chat.GetResponseAsync([new ChatMessage(ChatRole.User, "Inspect synthetic evidence.")], new ChatOptions { MaxOutputTokens = 32 }).GetAwaiter().GetResult();
+        if (response.Text != "Synthetic Azure response.")
+        {
+            throw new InvalidOperationException("The real Azure chat SDK did not complete the bounded synthetic request.");
+        }
+
+        ClientResult<OpenAI.Chat.ChatCompletion> completion = typed.CompleteChatAsync(
+            [new OpenAI.Chat.UserChatMessage("Inspect synthetic evidence.")],
+            new OpenAI.Chat.ChatCompletionOptions { MaxOutputTokenCount = 32 }).GetAwaiter().GetResult();
+        if (completion.Value.Content[0].Text != "Synthetic Azure response.")
+        {
+            throw new InvalidOperationException("The typed Azure SDK completion did not preserve its synthetic response.");
+        }
+
+        OpenAI.Chat.ChatClient entra = KustoAzureOpenAIClientFactory.Create(
+            new UriBuilder(Uri.UriSchemeHttps, "synthetic.openai.azure.example").Uri,
+            "synthetic-deployment",
+            new AzureSmokeCredential(),
+            new HttpClientPipelineTransport(http));
+        CheckAzureStreamingAsync(entra).GetAwaiter().GetResult();
+        Console.WriteLine("Azure OpenAI synthetic transport smoke passed.");
+    }
+
+    private static async Task CheckAzureStreamingAsync(OpenAI.Chat.ChatClient client)
+    {
+        StringBuilder text = new();
+        await foreach (OpenAI.Chat.StreamingChatCompletionUpdate update in client.CompleteChatStreamingAsync([new OpenAI.Chat.UserChatMessage("Inspect synthetic evidence.")], new OpenAI.Chat.ChatCompletionOptions(), CancellationToken.None))
+        {
+            foreach (OpenAI.Chat.ChatMessageContentPart part in update.ContentUpdate)
+            {
+                text.Append(part.Text);
+            }
+        }
+
+        if (text.ToString() != "Synthetic Azure response.")
+        {
+            throw new InvalidOperationException("The Entra-authenticated streaming Azure SDK path failed its synthetic response.");
+        }
     }
 
     private static void RunCopilotToolSmokeTest()
@@ -136,6 +219,158 @@ internal static class Program
         {
             throw new InvalidOperationException("Kusto language analysis or graph planning failed in the published executable.");
         }
+    }
+
+    private static void RunLocalKustoSmokeTest()
+    {
+        const string Csv = "Region,Duration\nwest,7\neast,11\nwest,5\n";
+        string directoryPath = Path.Combine(Path.GetTempPath(), $"OpenKustoExplorer-AotLocal-{Guid.NewGuid():N}");
+        try
+        {
+            using (FileKustoLocalDatabaseStore store = new(directoryPath))
+            using (KustoLocoLocalQueryService queryService = new(store))
+            {
+                KustoLocalWorkspaceService workspace = new(store, queryService, new KustoLocoLocalDataImporter());
+                ImportTextFixture(workspace, "Events", Csv, KustoLocalDataFormat.Csv);
+                ImportTextFixture(workspace, "TsvRows", "Name\tCount\na\t1\nb\t2\n", KustoLocalDataFormat.Tsv);
+                ImportTextFixture(workspace, "JsonRows", "[{\"name\":\"a\",\"count\":1}]", KustoLocalDataFormat.Json);
+                ImportTextFixture(workspace, "JsonLineRows", "{\"name\":\"a\",\"count\":1}\n", KustoLocalDataFormat.JsonLines);
+                ImportTextFixture(workspace, "TextRows", "first\nsecond\n", KustoLocalDataFormat.Text);
+                ImportBinaryFixture(workspace, KustoLocalDataFormat.Parquet);
+                ImportBinaryFixture(workspace, KustoLocalDataFormat.Excel);
+                workspace.ReplaceTableAsync(new KustoLocalTable(
+                    "Scratch",
+                    "cves_for_edge",
+                    [
+                        new KustoLocalColumn(
+                        "Line",
+                        typeof(string),
+                        ["Edge reports CVE-2024-12345 and CVE-2024-99999"]),
+                    ]))
+                    .GetAwaiter()
+                    .GetResult();
+            }
+
+            using FileKustoLocalDatabaseStore reopenedStore = new(directoryPath);
+            using KustoLocoLocalQueryService reopenedQueryService = new(reopenedStore);
+            KustoLocalWorkspaceService reopenedWorkspace = new(
+                reopenedStore,
+                reopenedQueryService,
+                new KustoLocoLocalDataImporter());
+            KustoQueryResult result = reopenedQueryService.ExecuteAsync(new KustoLocalQueryRequest(
+                "Scratch",
+                "Events | where Region == 'west' | summarize Total=sum(Duration) by Region"))
+                .GetAwaiter()
+                .GetResult();
+            KustoResultTable table = result.Tables[0];
+            bool rejectedUnsafeFunction = false;
+            try
+            {
+                reopenedQueryService.ExecuteAsync(new KustoLocalQueryRequest(
+                    "Scratch",
+                    "print Parts=split('alpha,beta', ',')")).GetAwaiter().GetResult();
+            }
+            catch (KustoLocalQueryException exception)
+            {
+                rejectedUnsafeFunction = exception.Message.Contains("split()", StringComparison.Ordinal);
+            }
+
+            const string FederatedCveQuery = """
+                let CVEs = cluster("https://remote.kusto.windows.net").database("Telemetry").Cves
+                    | project CVE;
+                cves_for_edge
+                | extend CVEs = extract_all(@"CVE-\d{4}-\d{4,}", Line)
+                | mv-expand CVE = CVEs to typeof(string)
+                | project CVE
+                | where CVE in (CVEs)
+                """;
+            KustoFederatedQueryService federatedService = new(
+                new KustoFederatedQueryPlanner(),
+                new AotRemoteCveQueryService(),
+                reopenedWorkspace);
+            KustoQueryResult federatedResult = federatedService.ExecuteAsync(
+                FederatedCveQuery,
+                "Scratch").GetAwaiter().GetResult();
+
+            IReadOnlyList<KustoLocalDatabaseInfo> databases = reopenedStore.GetDatabasesAsync().GetAwaiter().GetResult();
+            if (table.Rows.Count != 1
+                || table.Columns.Count != 2
+                || !string.Equals(table.Columns[1].TypeName, "long", StringComparison.Ordinal)
+                || !string.Equals(table.Rows[0].Values[0], "west", StringComparison.Ordinal)
+                || !string.Equals(table.Rows[0].Values[1], "12", StringComparison.Ordinal)
+                || AssertSingleLocalTableCount(databases) != 8
+                || !string.Equals(
+                    federatedResult.Tables[0].Rows[0].Values[0],
+                    "CVE-2024-12345",
+                    StringComparison.Ordinal)
+                || !rejectedUnsafeFunction)
+            {
+                throw new InvalidOperationException("Durable local Kusto execution failed in the published executable.");
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(directoryPath))
+            {
+                Directory.Delete(directoryPath, true);
+            }
+        }
+    }
+
+    private static int AssertSingleLocalTableCount(IReadOnlyList<KustoLocalDatabaseInfo> databases)
+    {
+        return databases.Count == 1 && string.Equals(databases[0].Name, "Scratch", StringComparison.Ordinal)
+            ? databases[0].Tables.Count
+            : -1;
+    }
+
+    private static LocoQueryResult CreateLocalFormatFixture()
+    {
+        LocoTableSource table = LocoTableBuilder
+            .CreateEmpty("Rows", 2)
+            .WithColumn("Name", typeof(string), ["alpha", "beta"])
+            .WithColumn("Count", typeof(long), [2L, 3L])
+            .ToTableSource();
+        return new LocoQueryResult(string.Empty, table, VisualizationState.Empty, TimeSpan.Zero, string.Empty);
+    }
+
+    private static void ImportBinaryFixture(
+        KustoLocalWorkspaceService workspace,
+        KustoLocalDataFormat format)
+    {
+        using MemoryStream stream = new();
+        if (format == KustoLocalDataFormat.Parquet)
+        {
+            new ParquetSerializer(new KustoSettingsProvider(), new NullConsole())
+                .SaveTable(stream, CreateLocalFormatFixture())
+                .GetAwaiter()
+                .GetResult();
+        }
+        else
+        {
+            new ExcelSerializer(new KustoSettingsProvider(), new NullConsole())
+                .SaveTable(stream, CreateLocalFormatFixture())
+                .GetAwaiter()
+                .GetResult();
+        }
+
+        stream.Position = 0;
+        string tableName = format == KustoLocalDataFormat.Parquet ? "ParquetRows" : "ExcelRows";
+        workspace.ImportAsync(
+            stream,
+            new KustoLocalImportRequest("Scratch", tableName, format)).GetAwaiter().GetResult();
+    }
+
+    private static void ImportTextFixture(
+        KustoLocalWorkspaceService workspace,
+        string tableName,
+        string text,
+        KustoLocalDataFormat format)
+    {
+        using MemoryStream stream = new(Encoding.UTF8.GetBytes(text));
+        workspace.ImportAsync(
+            stream,
+            new KustoLocalImportRequest("Scratch", tableName, format)).GetAwaiter().GetResult();
     }
 
     private static void RunGraphStoreSmokeTest()
@@ -288,7 +523,6 @@ internal static class Program
     {
         const string Hostname = "SYNTHETIC-HOST";
         string directoryPath = Path.Combine(Path.GetTempPath(), $"OpenKustoExplorer-AotRecording-{Guid.NewGuid():N}");
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
         Uri clusterUri = new UriBuilder(Uri.UriSchemeHttps, "mock.kusto.example").Uri;
         string url = new UriBuilder(Uri.UriSchemeHttps, "malware.example.test") { Path = "c2" }.Uri.AbsoluteUri;
         string ipAddress = string.Join('.', 192, 0, 2, 56);
@@ -313,7 +547,16 @@ internal static class Program
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using FileKustoLocalDatabaseStore databaseStore = new(directoryPath);
+            using KustoLocoLocalQueryService queryService = new(databaseStore);
+            KustoLocalWorkspaceService workspace = new(
+                databaseStore,
+                queryService,
+                new KustoLocoLocalDataImporter());
+            using LocalhostKustoRecordedSessionStore store = LocalhostKustoRecordedSessionStore
+                .CreateAsync(workspace)
+                .GetAwaiter()
+                .GetResult();
             KustoPredicateInterestExtractor interestExtractor = new();
             KustoRecordedRelationExtractor relationExtractor = new();
             DateTimeOffset startedAtUtc = DateTimeOffset.UtcNow;
@@ -355,11 +598,13 @@ internal static class Program
                         new KustoResultColumn("ip_addr", "string"),
                         new KustoResultColumn("hostname", "string"),
                     ],
-                    [new KustoResultRow([
-                        CreateTextValue("analyst@example.test"),
-                        CreateTextValue(ipAddress),
-                        CreateTextValue(Hostname),
-                    ])]),
+                    [
+                        new KustoResultRow([
+                            CreateTextValue("analyst@example.test"),
+                            CreateTextValue(ipAddress),
+                            CreateTextValue(Hostname),
+                        ]),
+                    ]),
                 startedAtUtc.AddMinutes(1));
             KustoRecordedValueCoordinate start = new(firstExecution, 0, 0, 0);
             KustoRecordedValueCoordinate destination = new(secondExecution, 0, 0, 2);
@@ -394,7 +639,6 @@ internal static class Program
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
             if (Directory.Exists(directoryPath))
             {
                 Directory.Delete(directoryPath, true);
@@ -403,7 +647,7 @@ internal static class Program
     }
 
     private static Guid RecordSmokeQuery(
-        SqliteKustoRecordedSessionStore store,
+        LocalhostKustoRecordedSessionStore store,
         KustoRecordingPeriod period,
         KustoDatabaseSchema schema,
         KustoPredicateInterestExtractor interestExtractor,
@@ -539,6 +783,21 @@ internal static class Program
         }
     }
 
+    private sealed class AotRemoteCveQueryService : IKustoQueryService
+    {
+        public Task<KustoQueryResult> ExecuteAsync(
+            KustoQueryRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            KustoResultTable table = new(
+                "PrimaryResult",
+                [new KustoResultColumn("CVE", "string")],
+                [new KustoResultRow(["CVE-2024-12345"])]);
+            return Task.FromResult(new KustoQueryResult([table], TimeSpan.Zero));
+        }
+    }
+
     private sealed class NativeGraphQueryService : IKustoGraphQueryService
     {
         async Task<KustoGraphExportSummary> IKustoGraphQueryService.ExecuteGraphAsync(
@@ -586,5 +845,52 @@ internal static class Program
 
             return new KustoGraphExportSummary(2, 1, TimeSpan.FromMilliseconds(1));
         }
+    }
+
+    private sealed class AzureChatSmokeHandler : HttpMessageHandler
+    {
+        /// <inheritdoc />
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (request.RequestUri?.Host != "synthetic.openai.azure.example" || request.Method != HttpMethod.Post
+                || request.RequestUri.AbsolutePath != string.Join('/', string.Empty, "openai", "v1", "chat", "completions"))
+            {
+                throw new InvalidOperationException("The Azure smoke attempted an unexpected endpoint or method.");
+            }
+
+            using JsonDocument body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            bool streaming = body.RootElement.TryGetProperty("stream", out JsonElement stream) && stream.GetBoolean();
+            string expectedToken = streaming ? "synthetic-entra-only" : "synthetic-smoke-only";
+            if (request.Headers.Authorization?.Parameter != expectedToken || body.RootElement.GetProperty("model").GetString() != "synthetic-deployment")
+            {
+                throw new InvalidOperationException("The Azure smoke lost its dedicated credential or pinned deployment.");
+            }
+
+            string result = streaming
+                ? "data: {\"id\":\"synthetic-chat\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"synthetic-deployment\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Synthetic Azure response.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                : """{"id":"synthetic-chat","object":"chat.completion","created":0,"model":"synthetic-deployment","choices":[{"index":0,"message":{"role":"assistant","content":"Synthetic Azure response."},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(result, Encoding.UTF8, streaming ? "text/event-stream" : "application/json"),
+            };
+        }
+    }
+
+    private sealed class AzureSmokeCredential : TokenCredential
+    {
+        public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!requestContext.Scopes.SequenceEqual(["https://cognitiveservices.azure.com/.default"]))
+            {
+                throw new InvalidOperationException("The Azure Entra credential received an unexpected token scope.");
+            }
+
+            return new AccessToken("synthetic-entra-only", DateTimeOffset.UtcNow.AddHours(1));
+        }
+
+        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext requestContext, CancellationToken cancellationToken)
+            => ValueTask.FromResult(GetToken(requestContext, cancellationToken));
     }
 }

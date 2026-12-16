@@ -1,12 +1,10 @@
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using OpenKustoExplorer.Application.Assistance;
 using OpenKustoExplorer.Application.Execution;
 using OpenKustoExplorer.Application.Language;
 using OpenKustoExplorer.Application.Sessions;
 using OpenKustoExplorer.Domain.Schema;
 using OpenKustoExplorer.Infrastructure.Assistance;
-using OpenKustoExplorer.Infrastructure.Sessions;
 using OpenKustoExplorer.Portable.Sessions;
 
 namespace OpenKustoExplorer.Infrastructure.Tests.Sessions;
@@ -46,7 +44,6 @@ public sealed class RecordedInvestigationTests
             | join SyntheticPublicKeyOwners on $left.PublicKeys == $right.PublicKey
             """;
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
         KustoDatabaseSchema schema = CreateSyntheticConversionSchema();
         KustoPredicateInterestExtractor interestExtractor = new();
         KustoRecordedRelationExtractor relationExtractor = new();
@@ -54,7 +51,7 @@ public sealed class RecordedInvestigationTests
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await RecordedSessionTestStore.CreateAsync();
             KustoRecordingPeriod period = await store.CreateSessionAsync("Synthetic conversion", startedAtUtc);
             RecordedQuery seed = await RecordAsync(
                 store,
@@ -179,13 +176,12 @@ public sealed class RecordedInvestigationTests
     public async Task RecordedInvestigationBuildsMinimalUrlToHostQuery()
     {
         string directoryPath = CreateTemporaryDirectory();
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
         KustoDatabaseSchema schema = CreateSchema();
         DateTimeOffset startedAtUtc = new(2026, 9, 6, 14, 0, 0, TimeSpan.Zero);
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await RecordedSessionTestStore.CreateAsync();
             RecordedInvestigation investigation = await RecordMinimalUrlToHostInvestigationAsync(
                 store,
                 schema,
@@ -205,22 +201,22 @@ public sealed class RecordedInvestigationTests
     [Fact]
     public async Task BrowserRecordedInvestigationBuildsMinimalUrlToHostQueryAfterReload()
     {
-        MemoryRecordedSessionSnapshotStore snapshotStore = new();
+        MemoryRecordedSessionMetadataPersistence snapshotStore = new();
         KustoDatabaseSchema schema = CreateSchema();
         DateTimeOffset startedAtUtc = new(2026, 9, 6, 14, 0, 0, TimeSpan.Zero);
         RecordedInvestigation investigation;
 
-        using (JsonKustoRecordedSessionStore store = await JsonKustoRecordedSessionStore.CreateAsync(snapshotStore))
+        using (KustoRecordedSessionMetadataStore store = await KustoRecordedSessionMetadataStore.CreateAsync(snapshotStore))
         {
             investigation = await RecordMinimalUrlToHostInvestigationAsync(store, schema, startedAtUtc);
         }
 
-        using JsonKustoRecordedSessionStore reloaded = await JsonKustoRecordedSessionStore.CreateAsync(snapshotStore);
+        using KustoRecordedSessionMetadataStore reloaded = await KustoRecordedSessionMetadataStore.CreateAsync(snapshotStore);
         await VerifyMinimalUrlToHostQueryAsync(reloaded, schema, investigation);
     }
 
     private static async Task<RecordedInvestigation> RecordMinimalUrlToHostInvestigationAsync(
-        IKustoRecordedSessionStore store,
+        KustoRecordedSessionMetadataStore store,
         KustoDatabaseSchema schema,
         DateTimeOffset startedAtUtc)
     {
@@ -301,7 +297,7 @@ public sealed class RecordedInvestigationTests
     }
 
     private static async Task VerifyMinimalUrlToHostQueryAsync(
-        IKustoRecordedSessionStore store,
+        KustoRecordedSessionMetadataStore store,
         KustoDatabaseSchema schema,
         RecordedInvestigation investigation)
     {
@@ -357,7 +353,7 @@ public sealed class RecordedInvestigationTests
     }
 
     private static async Task<RecordedQuery> RecordAsync(
-        IKustoRecordedSessionStore store,
+        KustoRecordedSessionMetadataStore store,
         KustoRecordingPeriod period,
         KustoDatabaseSchema schema,
         KustoPredicateInterestExtractor interestExtractor,
@@ -466,7 +462,6 @@ public sealed class RecordedInvestigationTests
 
     private static void DeleteTemporaryDirectory(string directoryPath)
     {
-        SqliteConnection.ClearAllPools();
         if (Directory.Exists(directoryPath))
         {
             Directory.Delete(directoryPath, true);
@@ -483,7 +478,7 @@ public sealed class RecordedInvestigationTests
 
     private sealed record RecordedQuery(Guid ExecutionId);
 
-    private sealed class MemoryRecordedSessionSnapshotStore : IKustoRecordedSessionSnapshotStore
+    private sealed class MemoryRecordedSessionMetadataPersistence : IKustoRecordedSessionMetadataPersistence
     {
         private string? json;
 
@@ -493,10 +488,10 @@ public sealed class RecordedInvestigationTests
             return Task.FromResult(json);
         }
 
-        public Task SaveAsync(string snapshotJson, CancellationToken cancellationToken = default)
+        public Task SaveAsync(string metadataJson, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            json = snapshotJson;
+            json = metadataJson;
             return Task.CompletedTask;
         }
     }

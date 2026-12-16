@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -27,7 +28,8 @@ internal sealed class KustoEditorController : IDisposable
     private static readonly TimeSpan AnalysisDelay = TimeSpan.FromMilliseconds(180);
     private static readonly TimeSpan CompletionDelay = TimeSpan.FromMilliseconds(120);
     private static readonly DataFormat<string> HtmlFormat = DataFormat.CreateStringPlatformFormat("text/html");
-    private static readonly DataFormat<string> WindowsHtmlFormat = DataFormat.CreateStringPlatformFormat("HTML Format");
+    private static readonly DataFormat<byte[]> WindowsHtmlFormat = DataFormat.CreateBytesPlatformFormat("HTML Format");
+    private static readonly DataFormat<string> AppleHtmlFormat = DataFormat.CreateStringPlatformFormat("public.html");
     private readonly KustoEditorAnalysisCoordinator analysisCoordinator;
     private readonly KustoEditorAnalysisCoordinator completionAnalysisCoordinator;
     private readonly KustoExecutionErrorColorizer executionErrorColorizer;
@@ -150,6 +152,92 @@ internal sealed class KustoEditorController : IDisposable
     }
 
     /// <summary>
+    /// Filters a newly opened completion list for the current prefix and ensures one item is selected.
+    /// </summary>
+    /// <param name="completionList">The newly populated AvaloniaEdit completion list.</param>
+    /// <param name="document">The active editor document.</param>
+    /// <param name="caretOffset">The current caret offset.</param>
+    /// <param name="editStart">The beginning of the completion replacement span.</param>
+    internal static void SelectInitialCompletion(
+        CompletionList completionList,
+        TextDocument document,
+        int caretOffset,
+        int editStart)
+    {
+        ArgumentNullException.ThrowIfNull(completionList);
+        ArgumentNullException.ThrowIfNull(document);
+        int boundedCaretOffset = Math.Clamp(caretOffset, 0, document.TextLength);
+        int boundedEditStart = Math.Clamp(editStart, 0, boundedCaretOffset);
+        string prefix = document.GetText(
+            boundedEditStart,
+            boundedCaretOffset - boundedEditStart);
+        completionList.SelectItem(prefix);
+        if (completionList.SelectedItem is null
+            && completionList.ListBox is { ItemCount: > 0 } listBox)
+        {
+            listBox.SelectedIndex = 0;
+        }
+    }
+
+    /// <summary>
+    /// Creates a clipboard item with a plain fallback and the platform's native HTML representation.
+    /// </summary>
+    /// <param name="content">The immutable query clipboard payload.</param>
+    /// <returns>The clipboard item containing plain and rich formats.</returns>
+    internal static DataTransferItem CreateClipboardItem(KustoRichClipboardContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        DataTransferItem item = new();
+        item.SetText(content.PlainText);
+        if (OperatingSystem.IsWindows())
+        {
+            item.Set(WindowsHtmlFormat, Encoding.UTF8.GetBytes(content.WindowsHtml + '\0'));
+        }
+        else if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS())
+        {
+            item.Set(AppleHtmlFormat, content.Html);
+        }
+        else
+        {
+            item.Set(HtmlFormat, content.Html);
+        }
+
+        return item;
+    }
+
+    /// <summary>
+    /// Creates a shareable rich clipboard payload for the complete editable query block at the caret.
+    /// </summary>
+    /// <returns>The shareable query payload, or <see langword="null"/> for an empty editor.</returns>
+    internal KustoRichClipboardContent? CreateQueryClipboardContent()
+    {
+        string documentText = editor.Text ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(documentText))
+        {
+            return null;
+        }
+
+        KustoQuerySelection? query = viewModel.GetEditorQueryForCopy();
+        return KustoRichClipboardFormatter.Create(
+            documentText,
+            query?.Start ?? 0,
+            query?.Length ?? documentText.Length,
+            classifications,
+            ResolveClassificationCssColor,
+            ResolveCssColor("TextPrimaryBrush", "#18242D"),
+            ResolveCssColor("SurfaceBrush", "#F7F9FA"),
+            viewModel.SelectedDocument?.Target);
+    }
+
+    /// <summary>Copies the complete query at the caret with target links and rich code formatting.</summary>
+    /// <returns>A task that completes after the clipboard has been updated.</returns>
+    internal Task CopyQueryWithFormattingAsync()
+    {
+        KustoRichClipboardContent? content = CreateQueryClipboardContent();
+        return content is null ? Task.CompletedTask : CopyContentAsync(content);
+    }
+
+    /// <summary>
     /// Copies the active selection as plain text and syntax-colored HTML.
     /// </summary>
     /// <returns>A task that completes after the clipboard is updated.</returns>
@@ -171,6 +259,11 @@ internal sealed class KustoEditorController : IDisposable
             ResolveClassificationCssColor,
             ResolveCssColor("TextPrimaryBrush", "#18242D"),
             ResolveCssColor("SurfaceBrush", "#F7F9FA"));
+        await CopyContentAsync(content);
+    }
+
+    private async Task CopyContentAsync(KustoRichClipboardContent content)
+    {
         IClipboard? clipboard = TopLevel.GetTopLevel(editor)?.Clipboard;
 
         if (clipboard is null)
@@ -180,26 +273,24 @@ internal sealed class KustoEditorController : IDisposable
 
         try
         {
-            DataTransferItem item = new();
-            item.SetText(content.PlainText);
-            item.Set(HtmlFormat, content.Html);
-
-            if (OperatingSystem.IsWindows())
-            {
-                item.Set(WindowsHtmlFormat, content.WindowsHtml);
-            }
-
             DataTransfer transfer = new();
-            transfer.Add(item);
+            transfer.Add(CreateClipboardItem(content));
             await clipboard.SetDataAsync(transfer);
-            await clipboard.FlushAsync();
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or NotSupportedException)
         {
             DataTransfer fallback = new();
             fallback.Add(DataTransferItem.CreateText(content.PlainText));
             await clipboard.SetDataAsync(fallback);
+        }
+
+        try
+        {
             await clipboard.FlushAsync();
+        }
+        catch (NotSupportedException)
+        {
+            return;
         }
     }
 
@@ -1059,6 +1150,11 @@ internal sealed class KustoEditorController : IDisposable
             newCompletionWindow.Closed += OnCompletionWindowClosed;
             completionWindow = newCompletionWindow;
             newCompletionWindow.Show();
+            SelectInitialCompletion(
+                newCompletionWindow.CompletionList,
+                editor.Document,
+                editor.TextArea.Caret.Offset,
+                analysis.CompletionEditStart);
         }
     }
 

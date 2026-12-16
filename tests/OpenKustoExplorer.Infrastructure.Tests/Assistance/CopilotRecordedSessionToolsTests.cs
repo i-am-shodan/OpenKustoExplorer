@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
 using OpenKustoExplorer.Application.Assistance;
 using OpenKustoExplorer.Application.Execution;
@@ -8,7 +7,7 @@ using OpenKustoExplorer.Application.Language;
 using OpenKustoExplorer.Application.Sessions;
 using OpenKustoExplorer.Domain.Schema;
 using OpenKustoExplorer.Infrastructure.Assistance;
-using OpenKustoExplorer.Infrastructure.Sessions;
+using OpenKustoExplorer.Infrastructure.Tests.Sessions;
 using OpenKustoExplorer.Portable.Sessions;
 
 namespace OpenKustoExplorer.Infrastructure.Tests.Assistance;
@@ -28,12 +27,11 @@ public sealed class CopilotRecordedSessionToolsTests
         string directoryPath = Path.Combine(
             Path.GetTempPath(),
             $"OpenKustoExplorer-CopilotSessions-{Guid.NewGuid():N}");
-        string filePath = Path.Combine(directoryPath, "recorded-sessions.db");
         Directory.CreateDirectory(directoryPath);
 
         try
         {
-            using SqliteKustoRecordedSessionStore store = new(filePath);
+            using KustoRecordedSessionMetadataStore store = await RecordedSessionTestStore.CreateAsync();
             DateTimeOffset startedAtUtc = new(2026, 10, 12, 9, 0, 0, TimeSpan.Zero);
             KustoRecordingPeriod selectedPeriod = await store.CreateSessionAsync(
                 "Synthetic Copilot investigation",
@@ -50,6 +48,7 @@ public sealed class CopilotRecordedSessionToolsTests
                     ]))
                     .ToArray(),
                 startedAtUtc);
+            await store.StopRecordingAsync(selectedPeriod.Id, startedAtUtc.AddMinutes(1));
             KustoRecordingPeriod otherPeriod = await store.CreateSessionAsync(
                 "Other synthetic session",
                 startedAtUtc.AddHours(1));
@@ -59,6 +58,7 @@ public sealed class CopilotRecordedSessionToolsTests
                 "OtherEvents | take 1",
                 [new KustoResultRow(["outside-session", "not-visible"])],
                 startedAtUtc.AddHours(1));
+            await store.StopRecordingAsync(otherPeriod.Id, startedAtUtc.AddHours(1).AddMinutes(1));
             KustoDatabaseSchema schema = new(
                 "mock.kusto.example",
                 "SyntheticSecurity",
@@ -147,7 +147,6 @@ public sealed class CopilotRecordedSessionToolsTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
             if (Directory.Exists(directoryPath))
             {
                 Directory.Delete(directoryPath, true);
@@ -156,7 +155,7 @@ public sealed class CopilotRecordedSessionToolsTests
     }
 
     private static async Task<Guid> RecordAsync(
-        SqliteKustoRecordedSessionStore store,
+        KustoRecordedSessionMetadataStore store,
         KustoRecordingPeriod period,
         string queryText,
         IReadOnlyList<KustoResultRow> rows,

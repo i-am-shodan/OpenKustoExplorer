@@ -1041,7 +1041,7 @@ public sealed class KustoGraphControl : Control
                 width + 8,
                 15);
             canvas.DrawRoundRect(background, 3, 3, backgroundPaint);
-            canvas.DrawText(label, (float)midpoint.X - (width / 2), (float)midpoint.Y + 1, font, textPaint);
+            canvas.DrawText(label, (float)midpoint.X - (width / 2), (float)midpoint.Y + 1, SKTextAlign.Left, font, textPaint);
         }
 
         private GraphLayoutPoint FindEdgeLabelPoint(KustoGraphCurveSegment[] segments)
@@ -1266,8 +1266,8 @@ public sealed class KustoGraphControl : Control
                     string label = TrimText(node.Entity.DisplayLabel, textWidth, labelFont, primaryTextPaint);
                     string metadata = $"{node.Entity.Entity.TypeName} · {node.Entity.Degree:N0} links";
                     metadata = TrimText(metadata, textWidth, metadataFont, secondaryTextPaint);
-                    canvas.DrawText(label, textLeft, rectangle.Top + 21, labelFont, primaryTextPaint);
-                    canvas.DrawText(metadata, textLeft, rectangle.Top + 39, metadataFont, secondaryTextPaint);
+                    canvas.DrawText(label, textLeft, rectangle.Top + 21, SKTextAlign.Left, labelFont, primaryTextPaint);
+                    canvas.DrawText(metadata, textLeft, rectangle.Top + 39, SKTextAlign.Left, metadataFont, secondaryTextPaint);
                 }
             }
         }

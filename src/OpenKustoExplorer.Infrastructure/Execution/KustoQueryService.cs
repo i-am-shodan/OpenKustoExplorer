@@ -21,11 +21,13 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
 {
     private const int MaximumProfilePhotoSize = 5 * 1024 * 1024;
     private static readonly string[] MicrosoftGraphScopes = ["https://graph.microsoft.com/User.Read"];
+    private readonly KustoAuthenticationGate authenticationGate = new();
     private readonly Dictionary<string, KustoAuthenticationSession> authenticationSessions = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> displayNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly KustoExecutionService executionService;
     private readonly HashSet<string> profilePhotoLookups = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, IPublicClientApplication> publicClientApplications = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IKustoAuthenticationClient> publicClientApplications = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Func<KustoAuthenticationMetadata, IKustoAuthenticationClient> authenticationClientFactory;
     private readonly Dictionary<string, KustoSignedInUser> signedInUsers = new(StringComparer.OrdinalIgnoreCase);
     private readonly HttpClient httpClient;
     private readonly Lock synchronizationRoot = new();
@@ -35,15 +37,31 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
     /// Initializes a new instance of the <see cref="KustoQueryService"/> class.
     /// </summary>
     public KustoQueryService()
+        : this(
+            new HttpClient(new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+            })
+            {
+                Timeout = TimeSpan.FromMinutes(10),
+            },
+            MsalKustoAuthenticationClient.Create)
     {
-        SocketsHttpHandler handler = new()
-        {
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
-        };
-        httpClient = new HttpClient(handler)
-        {
-            Timeout = TimeSpan.FromMinutes(10),
-        };
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="KustoQueryService"/> class with controlled dependencies.
+    /// </summary>
+    /// <param name="httpClient">The transport owned by this service.</param>
+    /// <param name="authenticationClientFactory">Creates cached authentication clients.</param>
+    internal KustoQueryService(
+        HttpClient httpClient,
+        Func<KustoAuthenticationMetadata, IKustoAuthenticationClient> authenticationClientFactory)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        ArgumentNullException.ThrowIfNull(authenticationClientFactory);
+        this.httpClient = httpClient;
+        this.authenticationClientFactory = authenticationClientFactory;
         executionService = new KustoExecutionService(
             httpClient,
             this,
@@ -52,6 +70,13 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
 
     /// <inheritdoc />
     public event EventHandler? SignedInUsersChanged;
+
+    /// <inheritdoc />
+    public IDisposable BeginUserInitiatedQuery()
+    {
+        ObjectDisposedException.ThrowIf(isDisposed, this);
+        return authenticationGate.BeginUserInitiatedQuery();
+    }
 
     /// <inheritdoc />
     public Task<KustoQueryResult> ExecuteAsync(
@@ -96,7 +121,7 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
     public async Task<IReadOnlyList<KustoSignedInUser>> GetSignedInUsersAsync(
         CancellationToken cancellationToken = default)
     {
-        List<IPublicClientApplication> applications;
+        List<IKustoAuthenticationClient> applications;
 
         lock (synchronizationRoot)
         {
@@ -104,10 +129,10 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
             applications = publicClientApplications.Values.Distinct().ToList();
         }
 
-        Dictionary<string, (IPublicClientApplication Application, IAccount Account)> accounts = new(
+        Dictionary<string, (IKustoAuthenticationClient Application, IAccount Account)> accounts = new(
             StringComparer.OrdinalIgnoreCase);
 
-        foreach (IPublicClientApplication application in applications)
+        foreach (IKustoAuthenticationClient application in applications)
         {
             cancellationToken.ThrowIfCancellationRequested();
             IEnumerable<IAccount> applicationAccounts = await application.GetAccountsAsync().ConfigureAwait(false);
@@ -118,7 +143,7 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
             }
         }
 
-        foreach (KeyValuePair<string, (IPublicClientApplication Application, IAccount Account)> entry in accounts)
+        foreach (KeyValuePair<string, (IKustoAuthenticationClient Application, IAccount Account)> entry in accounts)
         {
             cancellationToken.ThrowIfCancellationRequested();
             await RefreshSignedInUserAsync(
@@ -148,7 +173,7 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
-        List<IPublicClientApplication> applications;
+        List<IKustoAuthenticationClient> applications;
 
         lock (synchronizationRoot)
         {
@@ -156,7 +181,7 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
             applications = publicClientApplications.Values.Distinct().ToList();
         }
 
-        foreach (IPublicClientApplication application in applications)
+        foreach (IKustoAuthenticationClient application in applications)
         {
             cancellationToken.ThrowIfCancellationRequested();
             IEnumerable<IAccount> accounts = await application.GetAccountsAsync().ConfigureAwait(false);
@@ -194,6 +219,7 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
                     authenticationSession.Dispose();
                 }
 
+                authenticationGate.Dispose();
                 authenticationSessions.Clear();
                 publicClientApplications.Clear();
                 displayNames.Clear();
@@ -225,7 +251,7 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
 
     private async Task RefreshSignedInUserAsync(
         string accountId,
-        IPublicClientApplication application,
+        IKustoAuthenticationClient application,
         IAccount account,
         CancellationToken cancellationToken)
     {
@@ -270,7 +296,7 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
     }
 
     private async Task<byte[]> TryGetProfilePhotoAsync(
-        IPublicClientApplication application,
+        IKustoAuthenticationClient application,
         IAccount account,
         CancellationToken cancellationToken)
     {
@@ -282,8 +308,7 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
         try
         {
             AuthenticationResult graphAuthentication = await application
-                .AcquireTokenSilent(MicrosoftGraphScopes, account)
-                .ExecuteAsync(timeoutSource.Token)
+                .AcquireTokenSilentAsync(MicrosoftGraphScopes, account, timeoutSource.Token)
                 .ConfigureAwait(false);
             using HttpRequestMessage request = new(
                 HttpMethod.Get,
@@ -332,8 +357,8 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
         {
             string accountId = GetAccountId(account);
             string accountName = string.IsNullOrWhiteSpace(account.Username) ? accountId : account.Username;
-            string displayName = result.ClaimsPrincipal.FindFirst("name")?.Value
-                ?? result.ClaimsPrincipal.FindFirst("preferred_username")?.Value
+            string displayName = result.ClaimsPrincipal?.FindFirst("name")?.Value
+                ?? result.ClaimsPrincipal?.FindFirst("preferred_username")?.Value
                 ?? accountName;
 
             lock (synchronizationRoot)
@@ -342,8 +367,8 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
                 ReadOnlySpan<byte> profilePhoto = signedInUsers.TryGetValue(
                     accountId,
                     out KustoSignedInUser? existingUser)
-                    ? existingUser.ProfilePhoto.Span
-                    : [];
+                        ? existingUser.ProfilePhoto.Span
+                        : [];
                 signedInUsers[accountId] = new KustoSignedInUser(
                     accountId,
                     displayName,
@@ -373,11 +398,12 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
             KustoAuthenticationMetadata metadata = await GetAuthenticationMetadataAsync(
                 clusterUri,
                 cancellationToken).ConfigureAwait(false);
-            IPublicClientApplication publicClientApplication = GetOrCreatePublicClientApplication(metadata);
+            IKustoAuthenticationClient publicClientApplication = GetOrCreatePublicClientApplication(metadata);
             KustoAuthenticationSession newSession = new(
                 metadata,
                 publicClientApplication,
-                OnAuthenticationCompleted);
+                OnAuthenticationCompleted,
+                authenticationGate);
 
             lock (synchronizationRoot)
             {
@@ -397,14 +423,14 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
         return authenticationSession;
     }
 
-    private IPublicClientApplication GetOrCreatePublicClientApplication(KustoAuthenticationMetadata metadata)
+    private IKustoAuthenticationClient GetOrCreatePublicClientApplication(KustoAuthenticationMetadata metadata)
     {
         string applicationKey = string.Join(
             "|",
             metadata.ClientId,
             metadata.AuthorityBaseUrl.TrimEnd('/'),
             metadata.RedirectUri);
-        IPublicClientApplication? publicClientApplication;
+        IKustoAuthenticationClient? publicClientApplication;
 
         lock (synchronizationRoot)
         {
@@ -412,11 +438,7 @@ public sealed class KustoQueryService : IKustoAccessTokenProvider, IKustoCatalog
 
             if (!publicClientApplications.TryGetValue(applicationKey, out publicClientApplication))
             {
-                publicClientApplication = PublicClientApplicationBuilder
-                    .Create(metadata.ClientId)
-                    .WithAuthority(metadata.AuthorityBaseUrl, "organizations", true)
-                    .WithRedirectUri(metadata.RedirectUri)
-                    .Build();
+                publicClientApplication = authenticationClientFactory(metadata);
                 publicClientApplications.Add(applicationKey, publicClientApplication);
             }
         }

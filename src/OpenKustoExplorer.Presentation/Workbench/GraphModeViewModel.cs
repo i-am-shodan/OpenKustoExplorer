@@ -72,6 +72,8 @@ public sealed class GraphModeViewModel : ObservableObject
     private bool suppressSelectionSynchronization;
     private GraphViewport? sourceViewport;
     private GraphViewport? visibleViewport;
+    private int overviewEntityLimit = MaximumViewportEntityCount;
+    private int overviewRelationshipLimit = MaximumViewportRelationshipCount;
     private int viewportEntityLimit = MaximumViewportEntityCount;
     private int viewportRelationshipLimit = MaximumViewportRelationshipCount;
 
@@ -382,7 +384,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public GraphEntityKey? ContextEntity
     {
-        get => contextEntity;
+        get
+        {
+            return contextEntity;
+        }
+
         set
         {
             if (SetProperty(ref contextEntity, value))
@@ -398,7 +404,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public int NeighborhoodDepth
     {
-        get => neighborhoodDepth;
+        get
+        {
+            return neighborhoodDepth;
+        }
+
         set
         {
             int boundedValue = Math.Clamp(value, 1, MaximumNeighborhoodDepth);
@@ -422,7 +432,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public GraphCatalogEntry? SelectedGraph
     {
-        get => selectedGraph;
+        get
+        {
+            return selectedGraph;
+        }
+
         set
         {
             if (SetProperty(ref selectedGraph, value))
@@ -454,7 +468,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public string GraphEditorName
     {
-        get => graphEditorName;
+        get
+        {
+            return graphEditorName;
+        }
+
         set
         {
             if (SetProperty(ref graphEditorName, value))
@@ -471,7 +489,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public string GraphEditorDescription
     {
-        get => graphEditorDescription;
+        get
+        {
+            return graphEditorDescription;
+        }
+
         set
         {
             if (SetProperty(ref graphEditorDescription, value))
@@ -488,7 +510,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public string GraphEditorError
     {
-        get => graphEditorError;
+        get
+        {
+            return graphEditorError;
+        }
+
         private set
         {
             if (SetProperty(ref graphEditorError, value))
@@ -508,7 +534,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public bool IsGraphEditorOpen
     {
-        get => isGraphEditorOpen;
+        get
+        {
+            return isGraphEditorOpen;
+        }
+
         private set
         {
             if (SetProperty(ref isGraphEditorOpen, value))
@@ -572,7 +602,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public string NodeLabelText
     {
-        get => nodeLabelText;
+        get
+        {
+            return nodeLabelText;
+        }
+
         set
         {
             if (SetProperty(ref nodeLabelText, value ?? string.Empty))
@@ -589,7 +623,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public string NodeLabelError
     {
-        get => nodeLabelError;
+        get
+        {
+            return nodeLabelError;
+        }
+
         private set
         {
             if (SetProperty(ref nodeLabelError, value))
@@ -609,7 +647,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public bool IsNodeLabelEditorOpen
     {
-        get => isNodeLabelEditorOpen;
+        get
+        {
+            return isNodeLabelEditorOpen;
+        }
+
         private set
         {
             if (SetProperty(ref isNodeLabelEditorOpen, value))
@@ -659,7 +701,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public string CypherText
     {
-        get => cypherText;
+        get
+        {
+            return cypherText;
+        }
+
         set
         {
             if (SetProperty(ref cypherText, value))
@@ -684,7 +730,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public bool IsCypherRunning
     {
-        get => isCypherRunning;
+        get
+        {
+            return isCypherRunning;
+        }
+
         private set
         {
             if (SetProperty(ref isCypherRunning, value))
@@ -720,7 +770,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public bool HasEmptyCypherResult
     {
-        get => hasEmptyCypherResult;
+        get
+        {
+            return hasEmptyCypherResult;
+        }
+
         private set
         {
             if (SetProperty(ref hasEmptyCypherResult, value))
@@ -741,7 +795,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public bool HasViewFilters
     {
-        get => hasViewFilters;
+        get
+        {
+            return hasViewFilters;
+        }
+
         private set
         {
             if (SetProperty(ref hasViewFilters, value))
@@ -778,7 +836,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public bool IsBusy
     {
-        get => isBusy;
+        get
+        {
+            return isBusy;
+        }
+
         private set
         {
             if (SetProperty(ref isBusy, value))
@@ -821,7 +883,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public bool IsFindingRoutes
     {
-        get => isFindingRoutes;
+        get
+        {
+            return isFindingRoutes;
+        }
+
         private set
         {
             if (SetProperty(ref isFindingRoutes, value))
@@ -842,7 +908,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public GraphEntityKey? RouteStart
     {
-        get => routeStart;
+        get
+        {
+            return routeStart;
+        }
+
         private set
         {
             if (SetProperty(ref routeStart, value))
@@ -981,7 +1051,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public string SearchText
     {
-        get => searchText;
+        get
+        {
+            return searchText;
+        }
+
         set
         {
             if (SetProperty(ref searchText, value))
@@ -997,7 +1071,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public GraphEntitySummary? SelectedSearchResult
     {
-        get => selectedSearchResult;
+        get
+        {
+            return selectedSearchResult;
+        }
+
         set
         {
             if (SetProperty(ref selectedSearchResult, value)
@@ -1014,7 +1092,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public GraphTimelinePointViewModel? SelectedTimelinePoint
     {
-        get => selectedTimelinePoint;
+        get
+        {
+            return selectedTimelinePoint;
+        }
+
         set
         {
             if (SetProperty(ref selectedTimelinePoint, value))
@@ -1052,7 +1134,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public GraphEntityKey? SelectedEntity
     {
-        get => selectedEntity;
+        get
+        {
+            return selectedEntity;
+        }
+
         set
         {
             if (SetProperty(ref selectedEntity, value))
@@ -1094,7 +1180,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public GraphRelationshipKey? SelectedRelationship
     {
-        get => selectedRelationship;
+        get
+        {
+            return selectedRelationship;
+        }
+
         set
         {
             if (SetProperty(ref selectedRelationship, value))
@@ -1146,7 +1236,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public GraphEntityDetails? SelectedEntityDetails
     {
-        get => selectedEntityDetails;
+        get
+        {
+            return selectedEntityDetails;
+        }
+
         private set
         {
             if (SetProperty(ref selectedEntityDetails, value))
@@ -1203,7 +1297,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public bool IsSelectedEntityDetailsLoading
     {
-        get => isSelectedEntityDetailsLoading;
+        get
+        {
+            return isSelectedEntityDetailsLoading;
+        }
+
         private set
         {
             if (SetProperty(ref isSelectedEntityDetailsLoading, value))
@@ -1218,7 +1316,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public string SelectedEntityDetailsError
     {
-        get => selectedEntityDetailsError;
+        get
+        {
+            return selectedEntityDetailsError;
+        }
+
         private set
         {
             if (SetProperty(ref selectedEntityDetailsError, value))
@@ -1240,7 +1342,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public GraphRelationshipDetails? SelectedRelationshipDetails
     {
-        get => selectedRelationshipDetails;
+        get
+        {
+            return selectedRelationshipDetails;
+        }
+
         private set
         {
             if (SetProperty(ref selectedRelationshipDetails, value))
@@ -1289,7 +1395,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public bool IsSelectedRelationshipDetailsLoading
     {
-        get => isSelectedRelationshipDetailsLoading;
+        get
+        {
+            return isSelectedRelationshipDetailsLoading;
+        }
+
         private set
         {
             if (SetProperty(ref isSelectedRelationshipDetailsLoading, value))
@@ -1304,7 +1414,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public string SelectedRelationshipDetailsError
     {
-        get => selectedRelationshipDetailsError;
+        get
+        {
+            return selectedRelationshipDetailsError;
+        }
+
         private set
         {
             if (SetProperty(ref selectedRelationshipDetailsError, value))
@@ -1417,7 +1531,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public GraphLayout? Layout
     {
-        get => layout;
+        get
+        {
+            return layout;
+        }
+
         private set
         {
             if (SetProperty(ref layout, value))
@@ -1452,7 +1570,11 @@ public sealed class GraphModeViewModel : ObservableObject
     /// </summary>
     public GraphStateSummary? State
     {
-        get => state;
+        get
+        {
+            return state;
+        }
+
         private set
         {
             GraphSnapshot? previousSnapshot = state?.Snapshot;
@@ -1462,6 +1584,8 @@ public sealed class GraphModeViewModel : ObservableObject
                 if (previousSnapshot is GraphSnapshot snapshot && snapshot != value?.Snapshot)
                 {
                     ResetRouteStart();
+                    overviewEntityLimit = MaximumViewportEntityCount;
+                    overviewRelationshipLimit = MaximumViewportRelationshipCount;
                 }
 
                 OnPropertyChanged(nameof(IsEmpty));
@@ -1531,9 +1655,9 @@ public sealed class GraphModeViewModel : ObservableObject
         return $"{count:N0} {noun}";
     }
 
-    private static int GetFullViewportLimit(long count)
+    private static int GetOverviewLimit(long count, int maximum)
     {
-        return (int)Math.Clamp(count, 1, int.MaxValue);
+        return (int)Math.Clamp(count, 1, maximum);
     }
 
     private static GraphViewport? ReplaceEntitySummary(GraphViewport? viewport, GraphEntitySummary updated)
@@ -1943,8 +2067,8 @@ public sealed class GraphModeViewModel : ObservableObject
             StatusText = "Preparing graph layout";
             await UpdateViewportAsync(
                 null,
-                GetFullViewportLimit(currentState.EntityCount),
-                GetFullViewportLimit(currentState.RelationshipCount),
+                GetOverviewLimit(currentState.EntityCount, overviewEntityLimit),
+                GetOverviewLimit(currentState.RelationshipCount, overviewRelationshipLimit),
                 cancellationToken);
             StatusText = CreateViewportStatus();
         }
@@ -2104,7 +2228,7 @@ public sealed class GraphModeViewModel : ObservableObject
 
         if (visibleViewport is GraphViewport viewport)
         {
-            Layout = await layoutService.LayoutAsync(viewport, cancellationToken);
+            Layout = await layoutService.LayoutAsync(GetDisplayedSnapshot(), viewport, cancellationToken);
         }
 
         for (int index = 0; index < SearchResults.Count; index++)
@@ -2624,7 +2748,7 @@ public sealed class GraphModeViewModel : ObservableObject
         bool preserveSelection,
         CancellationToken cancellationToken)
     {
-        GraphLayout nextLayout = await layoutService.LayoutAsync(viewport, cancellationToken);
+        GraphLayout nextLayout = await layoutService.LayoutAsync(GetDisplayedSnapshot(), viewport, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         sourceViewport = viewport;
         visibleViewport = viewport;
@@ -2894,7 +3018,7 @@ public sealed class GraphModeViewModel : ObservableObject
                 isTruncated);
             visibleViewport = filteredViewport;
             HasViewFilters = true;
-            Layout = await layoutService.LayoutAsync(filteredViewport, cancellationToken);
+            Layout = await layoutService.LayoutAsync(GetDisplayedSnapshot(), filteredViewport, cancellationToken);
             GraphEntityKey[] retainedSelection = SelectedEntities
                 .Where(retainedEntities.Contains)
                 .ToArray();
@@ -2909,7 +3033,7 @@ public sealed class GraphModeViewModel : ObservableObject
         if (sourceViewport is GraphViewport unfilteredViewport)
         {
             visibleViewport = unfilteredViewport;
-            Layout = await layoutService.LayoutAsync(unfilteredViewport, cancellationToken);
+            Layout = await layoutService.LayoutAsync(GetDisplayedSnapshot(), unfilteredViewport, cancellationToken);
             HasViewFilters = false;
             StatusText = CreateViewportStatus();
             NotifyViewportVisibilityChanged();
@@ -2930,8 +3054,8 @@ public sealed class GraphModeViewModel : ObservableObject
         if (State is GraphStateSummary currentState)
         {
             await LoadOverviewAsync(
-                GetFullViewportLimit(currentState.EntityCount),
-                GetFullViewportLimit(currentState.RelationshipCount),
+                GetOverviewLimit(currentState.EntityCount, overviewEntityLimit),
+                GetOverviewLimit(currentState.RelationshipCount, overviewRelationshipLimit),
                 "Loading graph overview",
                 cancellationToken);
         }
@@ -2953,6 +3077,8 @@ public sealed class GraphModeViewModel : ObservableObject
                 maximumEntityCount,
                 maximumRelationshipCount,
                 cancellationToken);
+            overviewEntityLimit = maximumEntityCount;
+            overviewRelationshipLimit = maximumRelationshipCount;
             StatusText = CreateViewportStatus();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

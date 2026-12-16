@@ -244,15 +244,19 @@ internal sealed class BrowserPerformanceFixture :
     }
 
     /// <summary>
-    /// Creates an empty volatile recorded-session store for a deterministic fixture workspace.
+    /// Seeds an empty gateway-backed recorded-session store for a deterministic fixture workspace.
     /// </summary>
+    /// <param name="store">The owner-scoped recorded-session store.</param>
     /// <returns>The initialized recorded-session store.</returns>
-    internal static async Task<JsonKustoRecordedSessionStore> CreateRecordedSessionStoreAsync()
+    internal static async Task<IKustoRecordedSessionArchiveStore> PrepareRecordedSessionStoreAsync(
+        IKustoRecordedSessionArchiveStore store)
     {
-        JsonKustoRecordedSessionStore store = await JsonKustoRecordedSessionStore
-            .CreateAsync(new EmptyRecordedSessionSnapshotStore())
-            .ConfigureAwait(false);
-        await SeedRecordedSessionAsync(store).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(store);
+        if ((await store.GetSessionsAsync().ConfigureAwait(false)).Count == 0)
+        {
+            await SeedRecordedSessionAsync(store).ConfigureAwait(false);
+        }
+
         return store;
     }
 
@@ -468,7 +472,7 @@ internal sealed class BrowserPerformanceFixture :
             relationshipObservations);
     }
 
-    private static async Task SeedRecordedSessionAsync(JsonKustoRecordedSessionStore store)
+    private static async Task SeedRecordedSessionAsync(IKustoRecordedSessionArchiveStore store)
     {
         const string InvestigationName = "Malware C2 investigation";
         const string IpAddress = "198.51.100.42";
@@ -636,22 +640,6 @@ internal sealed class BrowserPerformanceFixture :
     }
 
     private sealed class EmptyGraphSnapshotStore : IGraphSnapshotStore
-    {
-        public Task<string?> LoadAsync(CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult<string?>(null);
-        }
-
-        public Task SaveAsync(string snapshotJson, CancellationToken cancellationToken = default)
-        {
-            ArgumentNullException.ThrowIfNull(snapshotJson);
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class EmptyRecordedSessionSnapshotStore : IKustoRecordedSessionSnapshotStore
     {
         public Task<string?> LoadAsync(CancellationToken cancellationToken = default)
         {

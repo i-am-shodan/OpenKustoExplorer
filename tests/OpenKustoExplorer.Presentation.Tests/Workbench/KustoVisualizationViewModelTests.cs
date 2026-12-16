@@ -113,7 +113,7 @@ public sealed class KustoVisualizationViewModelTests
     /// Verifies that timepivot can display timestamped events without a numeric measure.
     /// </summary>
     [Fact]
-    public void TimePivotSynthesizesEventMarkersWithoutNumericColumn()
+    public void TimePivotCreatesInteractiveEventsWithoutNumericColumn()
     {
         KustoResultTable table = new(
             "PrimaryResult",
@@ -131,8 +131,12 @@ public sealed class KustoVisualizationViewModelTests
 
         Assert.True(created, message);
         Assert.NotNull(visualization);
-        Assert.Equal(["Started", "Stopped"], visualization.Series.Select(series => series.Name));
-        Assert.All(visualization.Series, series => Assert.Equal(1, series.Points[0].Value));
+        Assert.True(visualization.IsTimePivot);
+        Assert.False(visualization.IsPlot);
+        Assert.NotNull(visualization.TimePivot);
+        Assert.Equal(2, visualization.TimePivot.EventCount);
+        Assert.Contains("EventType", visualization.TimePivot.AvailableDimensions);
+        Assert.Empty(visualization.Series);
     }
 
     /// <summary>
@@ -248,6 +252,158 @@ public sealed class KustoVisualizationViewModelTests
     }
 
     /// <summary>
+    /// Verifies hiding a dominant series rescales the remaining values and restoring it restores the scale.
+    /// </summary>
+    /// <param name="kind">The plotted visualization kind.</param>
+    [Theory]
+    [InlineData(KustoVisualizationKind.AnomalyChart)]
+    [InlineData(KustoVisualizationKind.AreaChart)]
+    [InlineData(KustoVisualizationKind.BarChart)]
+    [InlineData(KustoVisualizationKind.ColumnChart)]
+    [InlineData(KustoVisualizationKind.LadderChart)]
+    [InlineData(KustoVisualizationKind.LineChart)]
+    [InlineData(KustoVisualizationKind.PivotChart)]
+    [InlineData(KustoVisualizationKind.ScatterChart)]
+    [InlineData(KustoVisualizationKind.StackedAreaChart)]
+    [InlineData(KustoVisualizationKind.TimeChart)]
+    public void HidingDominantSeriesRescalesVisibleValues(KustoVisualizationKind kind)
+    {
+        KustoVisualizationViewModel.TryCreate(
+            CreateDominantSeriesTable(),
+            new KustoVisualization(kind),
+            out KustoVisualizationViewModel? visualization,
+            out string message);
+        Assert.NotNull(visualization);
+        double originalMinimum = visualization.YMinimum;
+        double originalMaximum = visualization.YMaximum;
+        double originalXMinimum = visualization.XMinimum;
+        double originalXMaximum = visualization.XMaximum;
+        (double Position, string Label)[] originalTicks = visualization.YAxisTicks
+            .Select(tick => (tick.Position, tick.Label))
+            .ToArray();
+        KustoChartSeriesViewModel largeSeries = visualization.Series.Single(series => series.Name == "Large");
+        List<string?> changedProperties = [];
+        visualization.PropertyChanged += (_, eventArguments) => changedProperties.Add(eventArguments.PropertyName);
+
+        largeSeries.ToggleVisibilityCommand.Execute(null);
+
+        Assert.InRange(visualization.YMaximum, visualization.IsStacked ? 350 : 200, 500);
+        Assert.True(visualization.YMaximum < originalMaximum / 100, message);
+        Assert.Equal(originalXMinimum, visualization.XMinimum);
+        Assert.Equal(originalXMaximum, visualization.XMaximum);
+        Assert.Contains(nameof(visualization.YMinimum), changedProperties);
+        Assert.Contains(nameof(visualization.YMaximum), changedProperties);
+        Assert.Contains(nameof(visualization.YAxisTicks), changedProperties);
+        Assert.Contains(nameof(visualization.HorizontalAxisTicks), changedProperties);
+        Assert.Contains(nameof(visualization.VerticalAxisTicks), changedProperties);
+        if (visualization.IsHorizontalBar)
+        {
+            Assert.Equal(visualization.YAxisTicks.Reverse(), visualization.HorizontalAxisTicks);
+            Assert.Equal(visualization.XAxisTicks, visualization.VerticalAxisTicks);
+            Assert.Equal(0, visualization.YMinimum);
+        }
+        else
+        {
+            Assert.Equal(visualization.YAxisTicks, visualization.VerticalAxisTicks);
+            Assert.Equal(visualization.XAxisTicks, visualization.HorizontalAxisTicks);
+        }
+
+        largeSeries.ToggleVisibilityCommand.Execute(null);
+
+        Assert.Equal(originalMinimum, visualization.YMinimum);
+        Assert.Equal(originalMaximum, visualization.YMaximum);
+        Assert.Equal(originalTicks, visualization.YAxisTicks.Select(tick => (tick.Position, tick.Label)));
+    }
+
+    /// <summary>
+    /// Verifies visibility changes keep explicit axis bounds and a finite, nonempty value range.
+    /// </summary>
+    /// <param name="minimum">The optional fixed minimum.</param>
+    /// <param name="maximum">The optional fixed maximum.</param>
+    /// <param name="keepLargeSeries">Whether the large series remains visible instead of the smaller series.</param>
+    [Theory]
+    [InlineData(0d, 500_000d, false)]
+    [InlineData(0d, null, false)]
+    [InlineData(null, 500_000d, false)]
+    [InlineData(1_000d, null, false)]
+    [InlineData(null, 1_000d, true)]
+    public void VisibilityChangesPreserveExplicitAxisBounds(double? minimum, double? maximum, bool keepLargeSeries)
+    {
+        KustoVisualizationViewModel.TryCreate(
+            CreateDominantSeriesTable(),
+            new KustoVisualization(KustoVisualizationKind.TimeChart, yMinimum: minimum, yMaximum: maximum),
+            out KustoVisualizationViewModel? visualization,
+            out string message);
+        Assert.NotNull(visualization);
+
+        foreach (KustoChartSeriesViewModel series in visualization.Series)
+        {
+            series.IsVisible = keepLargeSeries == (series.Name == "Large");
+        }
+
+        Assert.True(double.IsFinite(visualization.YMinimum), message);
+        Assert.True(double.IsFinite(visualization.YMaximum), message);
+        Assert.True(visualization.YMaximum > visualization.YMinimum);
+        Assert.NotEmpty(visualization.YAxisTicks);
+        if (minimum.HasValue)
+        {
+            Assert.Equal(minimum.Value, visualization.YMinimum);
+        }
+
+        if (maximum.HasValue)
+        {
+            Assert.Equal(maximum.Value, visualization.YMaximum);
+        }
+    }
+
+    /// <summary>
+    /// Verifies hiding a dominant series retains logarithmic scaling with smaller axis bounds.
+    /// </summary>
+    [Fact]
+    public void HidingDominantSeriesRescalesLogarithmicAxis()
+    {
+        KustoVisualizationViewModel.TryCreate(
+            CreateDominantSeriesTable(),
+            new KustoVisualization(KustoVisualizationKind.TimeChart, yAxisLogarithmic: true),
+            out KustoVisualizationViewModel? visualization,
+            out string message);
+        Assert.NotNull(visualization);
+        double originalMaximum = visualization.YMaximum;
+
+        visualization.Series.Single(series => series.Name == "Large").ToggleVisibilityCommand.Execute(null);
+
+        Assert.True(visualization.YAxisLogarithmic, message);
+        Assert.Equal(10, visualization.YMinimum);
+        Assert.Equal(1_000, visualization.YMaximum);
+        Assert.True(visualization.YMaximum < originalMaximum);
+    }
+
+    /// <summary>
+    /// Verifies normalized stacks retain the zero-to-one-hundred scale when a series is hidden.
+    /// </summary>
+    /// <param name="kind">The stacked visualization kind.</param>
+    [Theory]
+    [InlineData(KustoVisualizationKind.BarChart)]
+    [InlineData(KustoVisualizationKind.ColumnChart)]
+    [InlineData(KustoVisualizationKind.StackedAreaChart)]
+    [InlineData(KustoVisualizationKind.TimeChart)]
+    public void HidingSeriesPreservesPercentageScale(KustoVisualizationKind kind)
+    {
+        KustoVisualizationViewModel.TryCreate(
+            CreateDominantSeriesTable(),
+            new KustoVisualization(kind, kindOption: "stacked100"),
+            out KustoVisualizationViewModel? visualization,
+            out string message);
+        Assert.NotNull(visualization);
+
+        visualization.Series.Single(series => series.Name == "Large").ToggleVisibilityCommand.Execute(null);
+
+        Assert.True(visualization.IsStacked100, message);
+        Assert.Equal(0, visualization.YMinimum);
+        Assert.Equal(100, visualization.YMaximum);
+    }
+
+    /// <summary>
     /// Verifies the chart-wide visibility command hides and then restores every series.
     /// </summary>
     [Fact]
@@ -265,6 +421,8 @@ public sealed class KustoVisualizationViewModelTests
         Assert.NotNull(visualization);
         Assert.True(visualization.AreAllSeriesVisible);
         Assert.Equal("Hide all series", visualization.AllSeriesVisibilityActionText);
+        double originalMinimum = visualization.YMinimum;
+        double originalMaximum = visualization.YMaximum;
 
         visualization.ToggleAllSeriesVisibilityCommand.Execute(null);
 
@@ -273,6 +431,10 @@ public sealed class KustoVisualizationViewModelTests
         Assert.False(visualization.AreAllSeriesVisible);
         Assert.Equal("Show all series", visualization.AllSeriesVisibilityActionText);
         Assert.True(visualization.ToggleAllSeriesVisibilityCommand.CanExecute(null));
+        Assert.True(double.IsFinite(visualization.YMinimum));
+        Assert.True(double.IsFinite(visualization.YMaximum));
+        Assert.True(visualization.YMaximum > visualization.YMinimum);
+        Assert.NotEmpty(visualization.YAxisTicks);
 
         visualization.ToggleAllSeriesVisibilityCommand.Execute(null);
 
@@ -280,6 +442,8 @@ public sealed class KustoVisualizationViewModelTests
         Assert.Equal(visualization.Series, visualization.VisibleSeries);
         Assert.True(visualization.AreAllSeriesVisible);
         Assert.Equal("Hide all series", visualization.AllSeriesVisibilityActionText);
+        Assert.Equal(originalMinimum, visualization.YMinimum);
+        Assert.Equal(originalMaximum, visualization.YMaximum);
     }
 
     /// <summary>
@@ -309,6 +473,22 @@ public sealed class KustoVisualizationViewModelTests
 
         Assert.All(visualization.Series, series => Assert.True(series.IsVisible));
         Assert.Equal(visualization.Series, visualization.VisibleSeries);
+    }
+
+    private static KustoResultTable CreateDominantSeriesTable()
+    {
+        return new KustoResultTable(
+            "PrimaryResult",
+            [
+                new KustoResultColumn("Timestamp", "datetime"),
+                new KustoResultColumn("Large", "long"),
+                new KustoResultColumn("Small", "long"),
+                new KustoResultColumn("Other", "long"),
+            ],
+            [
+                new KustoResultRow(["2026-07-21T00:00:00Z", "200000", "100", "50"]),
+                new KustoResultRow(["2026-07-21T01:00:00Z", "400000", "200", "150"]),
+            ]);
     }
 
     private static KustoResultTable CreateContinuousTable()

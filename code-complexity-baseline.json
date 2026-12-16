@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "maximumComplexity": 15,
+  "members": [
+    {
+      "file": "src/OpenKustoExplorer.Application/Automations/KustoAutomationNotification.cs",
+      "member": "OpenKustoExplorer.Application.Automations.KustoAutomationNotification.TryCreate(OpenKustoExplorer.Application.Automations.KustoAutomation, OpenKustoExplorer.Application.Automations.KustoAutomationRun, OpenKustoExplorer.Application.Automations.KustoAutomationRun?)",
+      "maximumComplexity": 16,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Avalonia/Controls/KustoGraphControl.cs",
+      "member": "OpenKustoExplorer.Desktop.Controls.KustoGraphControl.OnKeyDown(Avalonia.Input.KeyEventArgs)",
+      "maximumComplexity": 17,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Avalonia/WorkbenchView.axaml.cs",
+      "member": "OpenKustoExplorer.Desktop.WorkbenchView.TryHandlePanelShortcut(Avalonia.Input.KeyEventArgs)",
+      "maximumComplexity": 16,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Browser/BrowserPerformanceExports.cs",
+      "member": "OpenKustoExplorer.Browser.BrowserPerformanceExports.Invoke(string)",
+      "maximumComplexity": 18,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Infrastructure/Assistance/GitHubCopilotKustoService.cs",
+      "member": "OpenKustoExplorer.Infrastructure.Assistance.GitHubCopilotKustoService.GetPermissionDecision(GitHub.Copilot.PermissionRequest, OpenKustoExplorer.Application.Assistance.KustoCopilotOptions, OpenKustoExplorer.Application.Assistance.KustoCopilotScopeKind)",
+      "maximumComplexity": 16,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Kusto/Language/KustoLanguageService.cs",
+      "member": "OpenKustoExplorer.Kusto.Language.KustoLanguageService.CreateSyntaxHelp(string, int, Kusto.Language.Editor.CodeScript, System.Threading.CancellationToken)",
+      "maximumComplexity": 16,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Local/KustoLocoLocalQueryEngine.cs",
+      "member": "OpenKustoExplorer.Local.KustoLocoLocalQueryEngine.WriteRawJson(object, string)",
+      "maximumComplexity": 16,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Local/KustoResultLocalTableMapper.cs",
+      "member": "OpenKustoExplorer.Local.KustoResultLocalTableMapper.WriteRawJson(object, string)",
+      "maximumComplexity": 16,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Portable/Sessions/KustoRecordedSessionArchiveService.cs",
+      "member": "OpenKustoExplorer.Portable.Sessions.KustoRecordedSessionArchiveService.ValidateInterestShape(OpenKustoExplorer.Application.Sessions.KustoRecordedInterest, OpenKustoExplorer.Application.Sessions.KustoRecordedExecution, System.Collections.Generic.Dictionary\u003CSystem.Guid, OpenKustoExplorer.Application.Sessions.KustoRecordedExecution\u003E, System.Collections.Generic.Dictionary\u003CSystem.Guid, OpenKustoExplorer.Application.Sessions.KustoRecordedMark\u003E, System.Collections.Generic.HashSet\u003CSystem.Guid\u003E)",
+      "maximumComplexity": 20,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Presentation/Workbench/KustoRecordingWorkspaceViewModel.cs",
+      "member": "OpenKustoExplorer.Presentation.Workbench.KustoRecordingWorkspaceViewModel.GetEndpointDisplay(OpenKustoExplorer.Application.Sessions.KustoChainEndpointRole)",
+      "maximumComplexity": 20,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Presentation/Workbench/KustoRecordingWorkspaceViewModel.cs",
+      "member": "OpenKustoExplorer.Presentation.Workbench.KustoRecordingWorkspaceViewModel.SelectSessionAsync(OpenKustoExplorer.Presentation.Workbench.KustoRecordedSessionSummaryViewModel?, System.Threading.CancellationToken)",
+      "maximumComplexity": 20,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Presentation/Workbench/KustoResultCellViewModel.cs",
+      "member": "OpenKustoExplorer.Presentation.Workbench.KustoResultCellViewModel.SetRecordingAnnotation(bool, bool, bool, bool, bool, string?, string?)",
+      "maximumComplexity": 16,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Presentation/Workbench/MainWindowViewModel.cs",
+      "member": "OpenKustoExplorer.Presentation.Workbench.MainWindowViewModel.ApplyQueryFailure(OpenKustoExplorer.Presentation.Workbench.MainWindowViewModel.KustoQueryExecution?, string, System.Exception?, string?)",
+      "maximumComplexity": 19,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Presentation/Workbench/MainWindowViewModel.cs",
+      "member": "OpenKustoExplorer.Presentation.Workbench.MainWindowViewModel.MainWindowViewModel(OpenKustoExplorer.Application.Language.IKustoLanguageService, OpenKustoExplorer.Application.Execution.IKustoQueryService, OpenKustoExplorer.Application.Connections.IKustoCatalogService, OpenKustoExplorer.Application.Connections.IKustoConnectionStore, OpenKustoExplorer.Application.Documents.IKustoDocumentStore, OpenKustoExplorer.Application.Dashboards.IKustoDashboardStore, OpenKustoExplorer.Application.Automations.IKustoAutomationStore, OpenKustoExplorer.Application.Connections.IKustoExplorerImportService, OpenKustoExplorer.Application.Assistance.IKustoCopilotService, OpenKustoExplorer.Application.Execution.IKustoGraphIngestionService, OpenKustoExplorer.Graph.IGraphStore, OpenKustoExplorer.Application.Graphs.IGraphLayoutService, OpenKustoExplorer.Presentation.Workbench.WorkbenchHostCapabilities, OpenKustoExplorer.Application.Sessions.IKustoRecordedSessionStore?, OpenKustoExplorer.Application.Language.IKustoPredicateInterestExtractor?, OpenKustoExplorer.Application.Language.IKustoRecordedRelationExtractor?, OpenKustoExplorer.Application.Sessions.IKustoRecordedChainSearcher?, OpenKustoExplorer.Application.Sessions.IKustoRecordedRelationPlanner?, OpenKustoExplorer.Application.Sessions.IKustoRecordedChainQueryGenerator?, System.TimeProvider?, OpenKustoExplorer.Application.Sessions.IKustoRecordedSessionArchiveService?, OpenKustoExplorer.Application.Diagnostics.IWorkbenchPerformanceSink?, OpenKustoExplorer.Application.Local.IKustoLocalWorkspaceService?, OpenKustoExplorer.Application.Execution.IKustoFederatedQueryService?, OpenKustoExplorer.Application.Execution.IKustoShardedQueryService?, OpenKustoExplorer.Application.Agents.IKustoAgentService?, System.Func<System.Guid, System.Threading.CancellationToken, System.Threading.Tasks.Task<OpenKustoExplorer.Application.Agents.IKustoAgentGraphWorkspace>>?, OpenKustoExplorer.Application.Agents.IKustoAgentExtensionService?, OpenKustoExplorer.Application.Agents.IKustoAgentHistory?)",
+      "maximumComplexity": 21,
+      "reason": "Existing complexity at adoption; increases require review."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Web/Kusto/KustoRecordingGatewayEndpoints.cs",
+      "member": "OpenKustoExplorer.Web.Kusto.KustoGatewayEndpoints.ExecuteRecordingMutationAsync(OpenKustoExplorer.Application.Sessions.IKustoRecordedSessionArchiveStore, OpenKustoExplorer.Kusto.Gateway.V1.KustoGatewayContracts.KustoGatewayRecordingRequest, System.Threading.CancellationToken)",
+      "maximumComplexity": 23,
+      "reason": "Explicit operation dispatch keeps supported mutations and required-field validation auditable."
+    },
+    {
+      "file": "src/OpenKustoExplorer.Web/Kusto/PublicAdxEndpointPolicy.cs",
+      "member": "OpenKustoExplorer.Web.Kusto.PublicAdxEndpointPolicy.IsPublicIpv4(byte[])",
+      "maximumComplexity": 26,
+      "reason": "Explicit nonpublic address exclusions are intentionally kept together for security review."
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 using System.ClientModel;
-using Azure.AI.OpenAI;
 using Azure.Identity;
 using Microsoft.Extensions.AI;
 using OpenAI;
+using OpenKustoExplorer.Agents;
 using OpenKustoExplorer.Application.Assistance;
 using OpenKustoExplorer.Application.Sessions;
 using OpenKustoExplorer.Graph;
@@ -263,15 +263,15 @@ internal sealed class OpenAIKustoService : IKustoCopilotService, IDisposable
     private IChatClient CreateAzureOpenAIClient()
     {
         Uri endpoint = CreateAbsoluteEndpoint(configuration.Endpoint, "Azure OpenAI endpoint");
-        AzureOpenAIClient azureClient = configuration.AzureOpenAIAuthenticationKind switch
+        OpenAIChatClient azureClient = configuration.AzureOpenAIAuthenticationKind switch
         {
             KustoAzureOpenAIAuthenticationKind.MicrosoftEntraId =>
-                new AzureOpenAIClient(endpoint, new DefaultAzureCredential()),
+                KustoAzureOpenAIClientFactory.Create(endpoint, configuration.Model, new DefaultAzureCredential()),
             KustoAzureOpenAIAuthenticationKind.ApiKey =>
-                new AzureOpenAIClient(endpoint, new ApiKeyCredential(ReadRequiredApiKey("Azure OpenAI"))),
+                KustoAzureOpenAIClientFactory.Create(endpoint, configuration.Model, new ApiKeyCredential(ReadRequiredApiKey("Azure OpenAI"))),
             _ => throw new InvalidOperationException("Select a supported Azure OpenAI authentication method."),
         };
-        return new ChatClientBuilder(azureClient.GetChatClient(configuration.Model).AsIChatClient())
+        return new ChatClientBuilder(azureClient.AsIChatClient())
             .UseFunctionInvocation()
             .Build();
     }
