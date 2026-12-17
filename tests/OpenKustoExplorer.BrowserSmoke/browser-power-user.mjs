@@ -243,7 +243,9 @@ const createOperationSummaries = operations => Object.fromEntries(
 try {
   if (tracePath) {
     fs.mkdirSync(path.dirname(tracePath), { recursive: true });
-    await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+    // Screenshot screencasts read back every software-WebGL frame and starved 1440x1000 Chromium on
+    // Windows runners for minutes, which also distorts the measured latencies; keep snapshots and sources.
+    await context.tracing.start({ screenshots: false, snapshots: true, sources: true });
     traceStarted = true;
   }
 
