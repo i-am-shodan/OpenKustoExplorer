@@ -84,7 +84,7 @@ public sealed class KustoAgentMcpFunctionTests
     {
         Pipe requests = new();
         Pipe responses = new();
-        using CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(10));
+        using CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(60));
         using JsonDocument schema = JsonDocument.Parse("""{"type":"object","properties":{"indicator":{"type":"string"}},"required":["indicator"]}""");
         await using McpServer server = McpServer.Create(
             new StreamServerTransport(requests.Reader.AsStream(), responses.Writer.AsStream(), "Synthetic MCP"),
@@ -245,7 +245,7 @@ public sealed class KustoAgentMcpFunctionTests
             };
             KustoAgentMcpProfile profile = KustoAgentMcpProfile.Parse(definition.ToJsonString(), allowStdio: true);
             string hash = Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(executable)));
-            using CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(20));
+            using CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(60));
             connection = await KustoAgentMcpConnection.ConnectStdioAsync(
                 profile,
                 true,

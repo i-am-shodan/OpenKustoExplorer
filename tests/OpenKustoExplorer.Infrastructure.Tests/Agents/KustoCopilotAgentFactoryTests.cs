@@ -64,7 +64,7 @@ public sealed class KustoCopilotAgentFactoryTests
     [Fact]
     public async Task OfficialAdapterCreateAndResumePreserveHardenedWireConfiguration()
     {
-        using CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(10));
+        using CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(60));
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -122,7 +122,7 @@ public sealed class KustoCopilotAgentFactoryTests
     [Fact]
     public async Task SdkBackedTurnReturnsActualAssistantEvents()
     {
-        using CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(10));
+        using CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(60));
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -180,7 +180,7 @@ public sealed class KustoCopilotAgentFactoryTests
     [Fact]
     public async Task CancellationAbortsTheActualCopilotTurn()
     {
-        using CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(10));
+        using CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(60));
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;

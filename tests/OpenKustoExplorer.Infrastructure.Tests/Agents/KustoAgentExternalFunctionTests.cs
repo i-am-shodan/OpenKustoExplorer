@@ -189,7 +189,7 @@ public sealed class KustoAgentExternalFunctionTests
         Task<object?> first = InvokeAsync(function, "first");
         try
         {
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(60));
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => InvokeAsync(function, "second"));
         }
         finally

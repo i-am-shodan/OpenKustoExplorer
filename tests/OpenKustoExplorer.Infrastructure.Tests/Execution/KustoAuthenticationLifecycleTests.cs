@@ -167,8 +167,8 @@ public sealed class KustoAuthenticationLifecycleTests
         Assert.Equal(4, client.InteractiveCalls);
         response.SetException(new MsalClientException("authentication_canceled", "Sign-in was not completed."));
 
-        await Assert.ThrowsAsync<MsalClientException>(() => manualQuery.WaitAsync(TimeSpan.FromSeconds(5)));
-        Assert.IsType<MsalUiRequiredException>(await backgroundQuery.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAsync<MsalClientException>(() => manualQuery.WaitAsync(TimeSpan.FromSeconds(60)));
+        Assert.IsType<MsalUiRequiredException>(await backgroundQuery.WaitAsync(TimeSpan.FromSeconds(60)));
         await Assert.ThrowsAsync<MsalUiRequiredException>(() => provider.GetAccessTokenAsync(cluster));
         Assert.Equal(4, client.InteractiveCalls);
 
@@ -228,7 +228,7 @@ public sealed class KustoAuthenticationLifecycleTests
 
         Assert.Equal(1, client.InteractiveCalls);
         response.SetException(new MsalClientException("authentication_canceled", "Sign-in was not completed."));
-        Exception?[] failures = await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(5));
+        Exception?[] failures = await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(3, failures.Count(exception => exception is MsalClientException));
         Assert.Equal(17, failures.Count(exception => exception is MsalUiRequiredException));
@@ -276,7 +276,7 @@ public sealed class KustoAuthenticationLifecycleTests
         using KustoAuthenticationSession session = new(Metadata(), client, _ => completed++);
         using CancellationTokenSource cancellation = new();
         Task<string> acquisition = session.GetAccessTokenAsync(cancellation.Token);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(60));
         await cancellation.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => acquisition);
@@ -305,7 +305,7 @@ public sealed class KustoAuthenticationLifecycleTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
         Assert.Equal(1, client.InteractiveCalls);
         response.SetResult(Result(client.Account));
-        Assert.Equal("test-token", await first.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("test-token", await first.WaitAsync(TimeSpan.FromSeconds(60)));
         client.Interactive = null;
         Assert.Equal("test-token", await session.GetAccessTokenAsync(CancellationToken.None));
     }

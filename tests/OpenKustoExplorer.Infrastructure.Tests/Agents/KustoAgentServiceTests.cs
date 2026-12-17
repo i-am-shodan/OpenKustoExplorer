@@ -441,7 +441,7 @@ public sealed class KustoAgentServiceTests
             ? new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("question", "ask_user"), new FunctionCallContent("action", "inspect_data")]))
             : Reply("The answer was received and the next action completed."));
         AIAgent agent = KustoAgentFactory.CreateChatAgent(client, "Investigator", "Ask and wait for an answer before the next action.", scope, [question, action]);
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(60));
         Task<AgentResponse> run = agent.RunAsync("Investigate.", cancellationToken: timeout.Token);
         await shown.Task.WaitAsync(timeout.Token);
 

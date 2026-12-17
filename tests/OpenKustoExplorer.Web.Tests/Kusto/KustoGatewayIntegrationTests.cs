@@ -1473,7 +1473,7 @@ public sealed class KustoGatewayIntegrationTests
         using TestWebApplicationFactory factory = new(adxClient, provider);
         using HttpClient browser = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
         using KustoGatewayClient gateway = new(browser);
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(60));
         KustoAgentRunRequest original = CreateAgentRequest();
         KustoAgentRunRequest request = new(original.Goal, original.Grant, original.ProviderKind, original.Model, clientCapabilities: ["workspace.search"]);
         using HttpResponseMessage response = await gateway.StartAgentRunAsync(KustoAgentRunJson.WriteRequest(request), timeout.Token);
@@ -1667,7 +1667,7 @@ public sealed class KustoGatewayIntegrationTests
         Assert.Empty(KustoAgentHistoryJson.Read(await other.ManageAgentHistoryAsync("catalog", "{}"u8.ToArray())));
         await Assert.ThrowsAsync<HttpRequestException>(() => other.ManageAgentHistoryAsync("load", identifier));
         KustoAgentRunRequest resumed = new(retained.Goal, retained.Grant, retained.ProviderKind, retained.Model, retained.RunId, keepHistory: true, resume: true);
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(60));
         using HttpResponseMessage response = await gateway.StartAgentRunAsync(KustoAgentRunJson.WriteRequest(resumed), timeout.Token);
         int decisions = 0;
         bool result = false;

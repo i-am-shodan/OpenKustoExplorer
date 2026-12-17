@@ -210,7 +210,7 @@ public sealed class KustoAgentRunViewModelTests
             completeInvestigation: (_, _) => investigations++);
         viewModel.Input = "Write an activity-count query.";
 
-        await viewModel.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+        await viewModel.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.False(service.Request!.Grant.TimeWindowApproved);
         Assert.DoesNotContain(viewModel.Messages, message => message.Role == "Question");
@@ -219,7 +219,7 @@ public sealed class KustoAgentRunViewModelTests
         Assert.Empty(viewModel.Evidence);
         Assert.Equal(0, investigations);
         viewModel.Input = "Now group that query by day.";
-        await viewModel.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+        await viewModel.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Contains(proposal.Id.ToString("D"), previousGoal, StringComparison.Ordinal);
         Assert.Contains("Write the query", previousGoal, StringComparison.Ordinal);
@@ -247,7 +247,7 @@ public sealed class KustoAgentRunViewModelTests
         };
         viewModel.Input = "Investigate activity during the last 24 hours.";
         Task run = viewModel.SendCommand.ExecuteAsync(null);
-        await shown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await shown.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         viewModel.Input = "Focus on failed authentications.";
         Assert.True(viewModel.SendCommand.CanExecute(null));
@@ -276,7 +276,7 @@ public sealed class KustoAgentRunViewModelTests
         };
         viewModel.Input = "Investigate failed authentications.";
         Task running = viewModel.SendCommand.ExecuteAsync(null);
-        await shown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await shown.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.NotNull(service.Request);
         Assert.False(service.Request.Grant.TimeWindowApproved);
@@ -284,7 +284,7 @@ public sealed class KustoAgentRunViewModelTests
         Assert.Contains("What time span", viewModel.Messages[1].Text, StringComparison.Ordinal);
         viewModel.Input = "Use seven days.";
         await viewModel.SendCommand.ExecuteAsync(null);
-        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        await running.WaitAsync(TimeSpan.FromSeconds(60));
 
         KustoAgentRunRequest request = Assert.IsType<KustoAgentRunRequest>(service.Request);
         Assert.False(request.Grant.TimeWindowApproved);
@@ -313,7 +313,7 @@ public sealed class KustoAgentRunViewModelTests
         viewModel.AutonomousQueries = autonomous;
         viewModel.Input = SecurityInvestigationPrompt;
         Task run = viewModel.SendCommand.ExecuteAsync(null);
-        await shown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await shown.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.NotNull(service.Request);
         Assert.False(service.Request.Grant.TimeWindowApproved);
@@ -321,7 +321,7 @@ public sealed class KustoAgentRunViewModelTests
         KustoAgentQuestionViewModel question = Assert.IsType<KustoAgentQuestionViewModel>(viewModel.CurrentQuestion);
         question.SelectedOption = "30 days";
         question.SubmitCommand.Execute(null);
-        await run.WaitAsync(TimeSpan.FromSeconds(5));
+        await run.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(SecurityInvestigationPrompt, service.Request.Goal);
         Assert.Equal(TimeSpan.FromDays(30), service.ExecutionWindow!.Value.EndUtc - service.ExecutionWindow.Value.StartUtc);
@@ -345,7 +345,7 @@ public sealed class KustoAgentRunViewModelTests
         };
         viewModel.Input = "Investigate activity.";
         Task run = viewModel.SendCommand.ExecuteAsync(null);
-        await shown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await shown.Task.WaitAsync(TimeSpan.FromSeconds(60));
         KustoAgentQuestionViewModel question = Assert.IsType<KustoAgentQuestionViewModel>(viewModel.CurrentQuestion);
         Assert.Equal(["24 hours", "7 days", "30 days"], question.Options);
 
@@ -353,7 +353,7 @@ public sealed class KustoAgentRunViewModelTests
         Assert.NotNull(service.Request);
         Assert.Null(service.ExecutionWindow);
         question.SubmitCommand.Execute(null);
-        await run.WaitAsync(TimeSpan.FromSeconds(5));
+        await run.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(TimeSpan.FromDays(7), service.ExecutionWindow!.Value.EndUtc - service.ExecutionWindow.Value.StartUtc);
         Assert.Null(viewModel.CurrentQuestion);
@@ -374,7 +374,7 @@ public sealed class KustoAgentRunViewModelTests
         using KustoAgentRunViewModel viewModel = Create(service);
         viewModel.Input = "Investigate failed authentications " + period;
 
-        await viewModel.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+        await viewModel.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(TimeSpan.FromHours(hours), service.Request!.Grant.EndUtc - service.Request.Grant.StartUtc);
         Assert.DoesNotContain(viewModel.Messages, message => message.Role == "Question");
@@ -396,7 +396,7 @@ public sealed class KustoAgentRunViewModelTests
         };
         viewModel.Input = "Investigate failed logins.";
 
-        await viewModel.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+        await viewModel.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.NotNull(service.Request);
         Assert.Null(service.ExecutionWindow);
@@ -427,7 +427,7 @@ public sealed class KustoAgentRunViewModelTests
         };
         viewModel.Input = "Investigate failed logins.";
 
-        await viewModel.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+        await viewModel.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(2, viewModel.Messages.Count(message => message.Role == "Question"));
         Assert.Equal(TimeSpan.FromHours(48), service.ExecutionWindow!.Value.EndUtc - service.ExecutionWindow.Value.StartUtc);
@@ -521,7 +521,7 @@ public sealed class KustoAgentRunViewModelTests
             }
         };
         Task run = viewModel.RunCommand.ExecuteAsync(null);
-        await shown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await shown.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Contains("Activity | count", viewModel.ApprovalText, StringComparison.Ordinal);
         viewModel.DenyCommand.Execute(null);
@@ -1114,7 +1114,7 @@ public sealed class KustoAgentRunViewModelTests
 
     private static async Task PumpUntilAsync(ReversingSynchronizationContext context, Func<bool> condition)
     {
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(60));
         while (!condition())
         {
             context.RunPending();

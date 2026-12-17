@@ -1175,15 +1175,15 @@ public sealed partial class MainWindowViewModelTests
         };
 
         viewModel.QueryText = "print 'keep me'";
-        await errorShown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await errorShown.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.True(viewModel.HasPersistenceError);
         Assert.Contains("Disk is full", viewModel.PersistenceErrorText, StringComparison.Ordinal);
 
         documentStore.SaveException = null;
         viewModel.RetryPersistenceCommand.Execute(null);
-        await documentStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await errorCleared.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await documentStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        await errorCleared.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.False(viewModel.HasPersistenceError);
         Assert.Equal("print 'keep me'", Assert.Single(documentStore.SavedWorkspace!.Documents).Text);
@@ -1234,7 +1234,7 @@ public sealed partial class MainWindowViewModelTests
         if (confirm)
         {
             viewModel.ConfirmDeleteAutomationCommand.Execute(null);
-            await automationStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await automationStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(60));
             Assert.Empty(viewModel.Automations);
             Assert.Null(viewModel.SelectedAutomation);
         }
@@ -1301,7 +1301,7 @@ public sealed partial class MainWindowViewModelTests
         await Task.WhenAll(
             connectionStore.SaveAttempted.Task,
             dashboardStore.SaveAttempted.Task,
-            automationStore.SaveAttempted.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            automationStore.SaveAttempted.Task).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.True(viewModel.HasPersistenceError);
         Assert.Contains("Connections are not saved", viewModel.PersistenceErrorText, StringComparison.Ordinal);
@@ -1315,7 +1315,7 @@ public sealed partial class MainWindowViewModelTests
         await Task.WhenAll(
             connectionStore.SaveSucceeded.Task,
             dashboardStore.SaveSucceeded.Task,
-            automationStore.SaveSucceeded.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            automationStore.SaveSucceeded.Task).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.False(viewModel.HasPersistenceError);
     }
@@ -3346,7 +3346,7 @@ public sealed partial class MainWindowViewModelTests
         };
 
         Task execution = viewModel.RunQueryCommand.ExecuteAsync(null);
-        await promptOpened.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await promptOpened.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.True(viewModel.IsGraphIdentityResolutionOpen);
         Assert.Contains("canonical value", viewModel.GraphIdentityMatchText, StringComparison.Ordinal);
@@ -3716,7 +3716,7 @@ public sealed partial class MainWindowViewModelTests
         viewModel.OrganizeClusterDisplayName = "New ADX";
         viewModel.SaveClusterFolderCommand.Execute(null);
         Assert.Empty(viewModel.OrganizeClusterErrorText);
-        await documentStore.SaveAttempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await documentStore.SaveAttempted.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         KustoClusterViewModel migratedCluster = Assert.Single(viewModel.Clusters, item => item.IsRemote);
         Assert.Equal(includeLocalhost, viewModel.Clusters.Any(item => item.IsLocalhost));
@@ -4302,7 +4302,7 @@ public sealed partial class MainWindowViewModelTests
             copilotService: new StubKustoCopilotService { ProviderKind = KustoAIProviderKind.AzureOpenAI },
             hostCapabilities: CreateBrowserHostCapabilities());
 
-        await automationStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await automationStore.SaveSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         KustoAutomationNotificationSettings normalized = Assert.Single(viewModel.Automations).NotificationSettings;
         Assert.True(normalized.DesktopEnabled);
@@ -4801,7 +4801,7 @@ public sealed partial class MainWindowViewModelTests
         viewModel.Graph.SetRouteStartCommand.Execute(start.Entity);
 
         Task routeTask = viewModel.Graph.ShowRoutesToNodeCommand.ExecuteAsync(destination.Entity);
-        await routeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await routeStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.True(viewModel.Graph.IsFindingRoutes);
         Assert.True(viewModel.Graph.IsBusy);

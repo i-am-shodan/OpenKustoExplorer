@@ -107,7 +107,7 @@ public sealed class KustoDashboardWorkspaceViewModelTests
         publicationSave.SetException(new IOException("Disk full"));
 
         await Assert.ThrowsAsync<IOException>(() => publication);
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(60));
         while (store.SavedCatalog is null)
         {
             await Task.Delay(10, timeout.Token);

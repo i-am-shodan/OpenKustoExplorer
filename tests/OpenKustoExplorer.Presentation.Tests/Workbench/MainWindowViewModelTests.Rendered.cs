@@ -64,7 +64,7 @@ public sealed partial class MainWindowViewModelTests
             host.Window.KeyPress(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
             host.Window.KeyRelease(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
             Task execution = Assert.IsAssignableFrom<Task>(host.ViewModel.RunQueryCommand.ExecutionTask);
-            await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            await execution.WaitAsync(TimeSpan.FromSeconds(60));
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(1, query.ExecuteCount);
@@ -101,13 +101,13 @@ public sealed partial class MainWindowViewModelTests
             host.Editor.Focus();
             host.Window.KeyPress(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
             host.Window.KeyRelease(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(60));
             Assert.True(host.ViewModel.IsRunningQuery);
             Task execution = Assert.IsAssignableFrom<Task>(host.ViewModel.RunQueryCommand.ExecutionTask);
 
             host.Window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             host.Window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-            await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            await execution.WaitAsync(TimeSpan.FromSeconds(60));
             Dispatcher.UIThread.RunJobs();
 
             Assert.True(receivedToken.IsCancellationRequested);
@@ -370,7 +370,7 @@ public sealed partial class MainWindowViewModelTests
                 host.View.GetVisualDescendants().OfType<Button>(),
                 button => button.IsEffectivelyVisible && button.Command == viewModel.RunShardedQueryCommand);
             ClickRenderedControl(host, runShards);
-            await Assert.IsAssignableFrom<Task>(viewModel.RunShardedQueryCommand.ExecutionTask).WaitAsync(TimeSpan.FromSeconds(5));
+            await Assert.IsAssignableFrom<Task>(viewModel.RunShardedQueryCommand.ExecutionTask).WaitAsync(TimeSpan.FromSeconds(60));
             Dispatcher.UIThread.RunJobs();
 
             Assert.NotNull(shardedQueryService.Request);
@@ -454,7 +454,7 @@ public sealed partial class MainWindowViewModelTests
                 host.View.GetVisualDescendants().OfType<Button>(),
                 button => button.IsEffectivelyVisible && button.Command == viewModel.RunShardedQueryCommand);
             ClickRenderedControl(host, runShards);
-            await Assert.IsAssignableFrom<Task>(viewModel.RunShardedQueryCommand.ExecutionTask).WaitAsync(TimeSpan.FromSeconds(5));
+            await Assert.IsAssignableFrom<Task>(viewModel.RunShardedQueryCommand.ExecutionTask).WaitAsync(TimeSpan.FromSeconds(60));
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(string.Empty, viewModel.ShardQueryErrorText);

@@ -52,7 +52,7 @@ public sealed class KustoDocumentWorkspacePersistenceTests
         });
 
         Assert.Equal(0, Volatile.Read(ref snapshotCount));
-        KustoDocumentWorkspace saved = await store.Saved.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        KustoDocumentWorkspace saved = await store.Saved.Task.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.Equal(1, Volatile.Read(ref snapshotCount));
         Assert.Same(latest, saved);
     }

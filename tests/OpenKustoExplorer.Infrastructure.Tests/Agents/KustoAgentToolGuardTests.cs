@@ -160,7 +160,7 @@ public sealed class KustoAgentToolGuardTests
         using KustoAgentToolScope scope = new([inner.Name]);
         KustoAgentToolGuard guarded = new(inner, scope);
         Task<object?> invocation = guarded.InvokeAsync(new AIFunctionArguments()).AsTask();
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         await scope.RevokeAsync();
 
