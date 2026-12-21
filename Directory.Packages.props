@@ -23,8 +23,8 @@
     <PackageVersion Include="CsvHelper" Version="33.1.0" />
     <PackageVersion Include="GitHub.Copilot.SDK" Version="1.0.22" />
     <PackageVersion Include="JsonSchema.Net" Version="9.4.0" />
-    <PackageVersion Include="KustoLoco.Core" Version="1.4.9" />
-    <PackageVersion Include="KustoLoco.FileFormats" Version="1.4.9" />
+    <PackageVersion Include="KustoLoco.Core" Version="1.5.2" />
+    <PackageVersion Include="KustoLoco.FileFormats" Version="1.5.2" />
     <PackageVersion Include="Lucide.Avalonia" Version="0.2.23" />
     <PackageVersion Include="Markdig" Version="1.4.0" />
     <PackageVersion Include="Meziantou.Analyzer" Version="3.0.344" />
