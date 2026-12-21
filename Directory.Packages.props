@@ -6,7 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageVersion Include="AGUI.Client" Version="1.0.0" />
+    <PackageVersion Include="AGUI.Client" Version="1.0.1" />
     <PackageVersion Include="AGUI.Server" Version="1.0.0" />
     <PackageVersion Include="Avalonia" Version="12.2.1" />
     <PackageVersion Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
