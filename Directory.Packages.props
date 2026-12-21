@@ -2,21 +2,21 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
-    <AvaloniaBrowserVersion>12.2.1</AvaloniaBrowserVersion>
+    <AvaloniaBrowserVersion>12.2.2</AvaloniaBrowserVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageVersion Include="AGUI.Client" Version="1.0.0" />
     <PackageVersion Include="AGUI.Server" Version="1.0.0" />
-    <PackageVersion Include="Avalonia" Version="12.2.1" />
+    <PackageVersion Include="Avalonia" Version="12.2.2" />
     <PackageVersion Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
     <PackageVersion Include="Avalonia.Browser" Version="$(AvaloniaBrowserVersion)" />
-    <PackageVersion Include="Avalonia.Controls.ColorPicker" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Headless" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Skia" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Controls.ColorPicker" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Headless" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Skia" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
