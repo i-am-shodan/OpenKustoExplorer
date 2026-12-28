@@ -76,7 +76,7 @@ Each measured cycle performs real keyboard and button interactions:
 2. Replace query text and run a deterministic 5,000-row query.
 3. Page forward/back, search all rows, clear filters, and sort in three states.
 4. Navigate Sessions, Graph, and Query workspaces, including a rapid navigation burst.
-5. At the configured interval, record a 5,000-row result, open its retained 500-row history, and return to Query.
+5. At the configured interval, record a 5,000-row result, wait until Localhost Explorer lists the recording, open its retained 500-row history, and return to Query.
 
 The JSON report includes per-action samples and p50/p95/max summaries, correlated long tasks and animation frames, operation summaries, memory samples, budget violations, browser errors, and the twenty slowest actions. The runner scales the normally bounded Browser performance timeline up to 10,000 entries for sustained runs. Wall-clock budgets are enforced only with `-EnforceBudgets`; deterministic work-count assertions always run.
 

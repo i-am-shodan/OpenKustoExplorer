@@ -472,6 +472,12 @@ try {
         const recordingCount = await getOperationCount(page, "fixture.recording.query");
         await invokeFixture(page, "record-large-result");
         await waitForOperationCount(page, "fixture.recording.query", recordingCount + 1);
+        // The Localhost Explorer refresh for the new recording finishes after the fixture operation;
+        // wait for it so its main-thread work is not charged to the following navigation actions.
+        await page.waitForFunction(
+          () => globalThis.openKustoExplorerInvokePerformanceFixture("recording-ready"),
+          null,
+          { polling: 100, timeout: 120000 });
       });
       await timed("recording.sessionOpen", () => activateAndWait(
         "sessions",
